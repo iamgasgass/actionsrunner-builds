@@ -21,10 +21,6 @@ laid out, for:
                 -> .build/dependencies/apple-gpu-vulkan-experiment/ios-device-arm64
   network       the iOS device network prefix (ios-device-arm64/network)
                 -> .build/dependencies/ios-device-arm64/network
-  storage       the ios-storage prefix (GPTFDisk.xcframework beside
-                share/uml-dependencies) -> .build/dependencies/ios-storage
-  zstd          the ios-zstd prefix (LibZstd.xcframework beside
-                share/uml-dependencies) -> .build/dependencies/ios-zstd
 
 A dependency prefix must be whole (its share/uml-dependencies provenance
 included), since the build verifies it against this commit's manifest; the
@@ -32,7 +28,7 @@ workflow rebuilds from source any prefix that is missing or fails that check.
 
 Anything else is ignored. The result is printed, and written as step outputs
 to $GITHUB_OUTPUT when it is set: kernel_dir, android_dir (paths or empty)
-and aot, xcframeworks, gpu, network, storage, zstd (true/false).
+and aot, xcframeworks, gpu, network (true/false).
 """
 
 from __future__ import annotations
@@ -98,14 +94,6 @@ def is_network(directory: Path) -> bool:
     return directory.name == "network" and directory.parent.name == "ios-device-arm64" and (directory / "lib").is_dir()
 
 
-def is_storage(directory: Path) -> bool:
-    return (directory / "GPTFDisk.xcframework").is_dir() and (directory / "share/uml-dependencies").is_dir()
-
-
-def is_zstd(directory: Path) -> bool:
-    return (directory / "LibZstd.xcframework").is_dir() and (directory / "share/uml-dependencies").is_dir()
-
-
 KINDS = (
     ("xcframeworks", is_xcframeworks),
     ("kernel", is_kernel),
@@ -113,8 +101,6 @@ KINDS = (
     ("android", is_android_release),
     ("gpu", is_gpu),
     ("network", is_network),
-    ("storage", is_storage),
-    ("zstd", is_zstd),
 )
 
 
@@ -221,12 +207,6 @@ def main() -> int:
     if network:
         put(network, build / "dependencies/ios-device-arm64/network")
     result["network"] = "true" if network else "false"
-
-    for kind, prefix in (("storage", "ios-storage"), ("zstd", "ios-zstd")):
-        placed_prefix = choose(kind, found[kind], prefix)
-        if placed_prefix:
-            put(placed_prefix, build / "dependencies" / prefix)
-        result[kind] = "true" if placed_prefix else "false"
 
     for key, value in result.items():
         print(f"place-prebuilt: {key}={value}")

@@ -9,7 +9,7 @@
 # The chain is the one Andarium/README.md documents ("Build"), run on a macOS runner:
 #
 #   1. prebuilt inputs   fetched and recognised by content (.github/ci/fetch-prebuilt.sh, place-prebuilt.py)
-#   2. dependencies      the iOS device prefixes (Mesa/KosmicKrisp GPU, GLib/libslirp network, GPT fdisk, zstd):
+#   2. dependencies      the iOS device prefixes (Mesa/KosmicKrisp GPU, GLib/libslirp network):
 #                        taken from the prebuilt inputs when they verify against this commit's manifest, otherwise
 #                        built from source with dependencies/prepare.sh + build-*.sh and cached
 #   3. runtime           cmake --preset kernarium-ios-device-android, linking the kernel bundle and the AOT artifact,
@@ -46,8 +46,8 @@
 #
 #   tar -C .build/kernel/artifacts   -cf - android-6.18-arm64-4k-<id>     | zstd -19 -T0 -o kernel.tar.zst
 #   tar -C .build/android/releases   -cf - lineage24-mainline6.18-4k-<id> | zstd -19 -T0 --long=31 -o android.tar.zst
-#   tar -C .build -cf - dependencies/apple-gpu-vulkan-experiment/ios-device-arm64 dependencies/ios-device-arm64/network \
-#       dependencies/ios-storage dependencies/ios-zstd | zstd -19 -T0 -o deps.tar.zst          # optional
+#   tar -C .build -cf - dependencies/apple-gpu-vulkan-experiment/ios-device-arm64 \
+#       dependencies/ios-device-arm64/network | zstd -19 -T0 -o deps.tar.zst                   # optional
 #   split -b 1900m -d -a 3 android.tar.zst android.tar.zst.                                   # a release asset is < 2 GiB
 #   gh release create prebuilt-1 kernel.tar.zst android.tar.zst.* deps.tar.zst --repo OWNER/REPO
 #
@@ -236,9 +236,11 @@ jobs:
           path: |
             .build/dependencies/apple-gpu-vulkan-experiment/ios-device-arm64
             .build/dependencies/ios-device-arm64/network
-            .build/dependencies/ios-storage
-            .build/dependencies/ios-zstd
           key: andarium-deps-${{ env.CACHE_VERSION }}-${{ runner.arch }}-${{ steps.xcode.outputs.sdk }}-${{ hashFiles('dependencies/**') }}
+          # An older entry is restored too: each prefix is verified against this commit's manifest rows for its own product
+          # (step "Verify the dependency prefixes"), and only one that does not verify is built again.
+          restore-keys: |
+            andarium-deps-${{ env.CACHE_VERSION }}-${{ runner.arch }}-${{ steps.xcode.outputs.sdk }}-
 
       - name: Fetch the prebuilt artifacts
         env:
@@ -247,7 +249,7 @@ jobs:
           set -eu
           set --
           [ -z "$PREBUILT" ] || set -- "$PREBUILT"
-          [ ! -d prebuilt ] || set -- "$@" prebuilt
+          [ ! -d prebuilt ] || set -- ${1+"$@"} prebuilt
           if [ "$#" -eq 0 ]; then
             # Nothing named: look for this commit's accepted kernel bundle and Android release among the releases
             # of this repository, then of the upstream one (README: "download prebuilt images from releases").
@@ -425,8 +427,6 @@ jobs:
         env:
           FROM_PREBUILT_GPU: ${{ steps.place.outputs.gpu }}
           FROM_PREBUILT_NETWORK: ${{ steps.place.outputs.network }}
-          FROM_PREBUILT_STORAGE: ${{ steps.place.outputs.storage }}
-          FROM_PREBUILT_ZSTD: ${{ steps.place.outputs.zstd }}
         run: |
           set -eu
           D=.build/dependencies
@@ -448,8 +448,6 @@ jobs:
             dependencies/build-apple-gpu.sh --platform ios --prefix "$D/apple-gpu-vulkan-experiment/ios-device-arm64" --verify-only
           check network "$D/ios-device-arm64/network" "$FROM_PREBUILT_NETWORK" \
             dependencies/build-ios-network.sh --platform ios --prefix "$D/ios-device-arm64/network" --verify-only
-          check storage "$D/ios-storage" "$FROM_PREBUILT_STORAGE" dependencies/build-ios-storage.sh --verify-only
-          check zstd "$D/ios-zstd" "$FROM_PREBUILT_ZSTD" dependencies/build-ios-zstd.sh --verify-only
 
       - name: Metal toolchain
         if: steps.deps.outputs.gpu == 'build'
@@ -470,34 +468,14 @@ jobs:
           .github/ci/retry.sh dependencies/prepare.sh --product ios-network
           dependencies/build-ios-network.sh --platform ios --jobs "$JOBS"
 
-      - name: Build GPT fdisk and zstd
-        if: steps.deps.outputs.storage == 'build' || steps.deps.outputs.zstd == 'build'
-        env:
-          STORAGE: ${{ steps.deps.outputs.storage }}
-          ZSTD: ${{ steps.deps.outputs.zstd }}
-        run: |
-          set -eu
-          if [ "$STORAGE" = build ]; then
-            .github/ci/retry.sh dependencies/prepare.sh --product ios-storage
-            dependencies/build-ios-storage.sh --jobs "$JOBS"
-          fi
-          if [ "$ZSTD" = build ]; then
-            .github/ci/retry.sh dependencies/prepare.sh --product ios-compression
-            dependencies/build-ios-zstd.sh --jobs "$JOBS"
-          fi
-
       - name: Save the dependency cache
-        if: >-
-          steps.place.outputs.xcframeworks != 'true' && steps.cache.outputs.cache-hit != 'true' &&
-          (steps.deps.outputs.gpu == 'build' || steps.deps.outputs.network == 'build' ||
-           steps.deps.outputs.storage == 'build' || steps.deps.outputs.zstd == 'build')
+        # also after a partial restore (restore-keys) whose prefixes all verified, so the next run hits this exact key
+        if: steps.place.outputs.xcframeworks != 'true' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             .build/dependencies/apple-gpu-vulkan-experiment/ios-device-arm64
             .build/dependencies/ios-device-arm64/network
-            .build/dependencies/ios-storage
-            .build/dependencies/ios-zstd
           key: andarium-deps-${{ env.CACHE_VERSION }}-${{ runner.arch }}-${{ steps.xcode.outputs.sdk }}-${{ hashFiles('dependencies/**') }}
 
       - name: Drop the dependency build trees
@@ -617,15 +595,19 @@ jobs:
         run: |
           set -eu
           . android/lineage-24/metadata/accepted-release.env
+          # The AOT artifact the runtime links must be the one of the system staged here, as the launch compares them,
+          # or Android would boot without it: --aot-artifact refuses another release's before anything is staged.
+          set --
+          [ -z "${AOT_DIR:-}" ] || set -- --aot-artifact "$AOT_DIR"
           acceptance=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("acceptance", ""))' "$ANDROID_DIR/release-manifest.json")
           if [ "$acceptance" = unsigned-proof ]; then
             # An unsigned proof image (built from unsigned target files): a build stages it, an archive refuses it.
             echo "::warning::Staging the UNSIGNED PROOF image $(basename "$ANDROID_DIR"), not an accepted release"
-            "$XZ_PYTHON" Andarium/scripts/stage-system-image.py --release "$ANDROID_DIR" --unsigned-proof
+            "$XZ_PYTHON" Andarium/scripts/stage-system-image.py --release "$ANDROID_DIR" --unsigned-proof ${1+"$@"}
           elif [ "$(basename "$ANDROID_DIR")" = "$LINEAGE24_ACCEPTED_DIRECTORY_NAME" ]; then
-            "$XZ_PYTHON" Andarium/scripts/stage-system-image.py          # checked against the accepted release too
+            "$XZ_PYTHON" Andarium/scripts/stage-system-image.py ${1+"$@"}     # checked against the accepted release too
           else
-            "$XZ_PYTHON" Andarium/scripts/stage-system-image.py --release "$ANDROID_DIR"
+            "$XZ_PYTHON" Andarium/scripts/stage-system-image.py --release "$ANDROID_DIR" ${1+"$@"}
           fi
           rm -rf .build/android/releases     # staged as a copy; free the space before Xcode copies it again
           du -sh .build/andarium-system
@@ -716,8 +698,6 @@ jobs:
           AOT_CACHED: ${{ steps.aot-cache.outputs.cache-hit }}
           GPU: ${{ steps.deps.outputs.gpu }}
           NETWORK: ${{ steps.deps.outputs.network }}
-          STORAGE: ${{ steps.deps.outputs.storage }}
-          ZSTD: ${{ steps.deps.outputs.zstd }}
           VERSION: ${{ steps.ipa.outputs.version }}
           BUILD: ${{ steps.ipa.outputs.build }}
           SIZE: ${{ steps.ipa.outputs.size }}
@@ -735,7 +715,7 @@ jobs:
             if [ "$XCFRAMEWORKS" = true ]; then
               echo "| Frameworks | prebuilt .build/kernarium-xcframeworks |"
             else
-              echo "| Dependencies | gpu: ${GPU:-?}, network: ${NETWORK:-?}, storage: ${STORAGE:-?}, zstd: ${ZSTD:-?} (ok = cached/prebuilt) |"
+              echo "| Dependencies | gpu: ${GPU:-?}, network: ${NETWORK:-?} (ok = cached/prebuilt) |"
             fi
             if [ -n "$SIZE" ]; then
               echo "| IPA | Andarium $VERSION ($BUILD), $((SIZE / 1048576)) MiB |"
