@@ -3,8 +3,11 @@
 # Andarium: build the complete, sideloadable IPA from this checkout and the prebuilt artifacts.
 #
 #   Run workflow (manual)      build; "release" also publishes the IPA on a GitHub release
-#   push to main / master      build and keep the IPA as a workflow artifact
+#   push to main / master      build, keep the IPA as a workflow artifact and, on the repository's default branch,
+#                              publish it on the release andarium-<version>-<build> (e.g. "Sync fork" on a fork)
 #   push of a tag like v1.0    build and publish the IPA on that tag's release
+#   sync-upstream.yml          merges the upstream repository into the fork's default branch on a schedule and runs
+#                              this workflow with "release" when that brought anything new
 #
 # The chain is the one Andarium/README.md documents ("Build"), run on a macOS runner:
 #
@@ -662,7 +665,9 @@ jobs:
           if-no-files-found: error
 
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/') || inputs.release
+        if: >-
+          startsWith(github.ref, 'refs/tags/') || inputs.release ||
+          (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_INPUT: ${{ inputs.tag }}
@@ -676,9 +681,14 @@ jobs:
           else tag=${TAG_INPUT:-andarium-$VERSION-$BUILD}; fi
           flags=
           [ "$PRERELEASE" != true ] || flags=--prerelease
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+          notes="Andarium $VERSION ($BUILD), $CONFIGURATION, unsigned IPA for SideStore / AltStore / TrollStore. Built from $GITHUB_SHA by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # The same version built again from a newer commit: the IPA is replaced below, and the notes name the commit.
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes "$notes"
+          else
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $flags \
-              --title "Andarium $VERSION ($BUILD)" --notes "Andarium $VERSION ($BUILD), $CONFIGURATION, unsigned IPA for SideStore / AltStore / TrollStore. Built from $GITHUB_SHA."
+              --title "Andarium $VERSION ($BUILD)" --notes "$notes"
+          fi
           if [ "$SIZE" -lt 2147483648 ]; then
             gh release upload "$tag" dist/Andarium.ipa dist/Andarium.ipa.sha256 --repo "$GITHUB_REPOSITORY" --clobber
           else

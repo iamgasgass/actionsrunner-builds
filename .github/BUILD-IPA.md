@@ -68,3 +68,22 @@ Input utili: `configuration` (`Release` = la build distribuita, con l'opzione JI
 (versione precisa), `rebuild_dependencies` (ignora la cache). Upstream ha tolto le configurazioni
 AppStore e TestFlight: un'immagine Android "unsigned proof" viene preparata in ogni configurazione
 (solo un archive la rifiuterebbe).
+
+## Fork di Kernarium: aggiornamento e IPA automatici
+
+Con `.github` sul branch predefinito (`main`) di un fork di `imxieyi/Kernarium`:
+
+- `sync-upstream.yml` ogni 6 ore (e da "Run workflow") fa "Sync fork" con l'upstream tramite l'API di GitHub
+  (fast-forward, o un merge accanto a `.github`, che l'upstream non ha, quindi senza conflitti) e, se è arrivato
+  qualcosa di nuovo, avvia `build.yml` con `release`: l'IPA viene pubblicata sulla release
+  `andarium-<versione>-<build>` (sostituita se la stessa versione viene ricostruita da un commit più nuovo).
+  "Run workflow" con `build` costruisce anche senza novità.
+- Un push sul branch predefinito (anche un "Sync fork" fatto a mano dalla pagina del fork) costruisce e pubblica
+  allo stesso modo.
+- Una volta sola: nella scheda **Actions** del fork premi "I understand my workflows, go ahead and enable them"
+  (GitHub disattiva le Actions e le pianificazioni nei fork finché non le abiliti), poi apri "Sync upstream" ed
+  eventualmente "Enable workflow".
+- GitHub sospende le pianificazioni di una repo pubblica dopo 60 giorni senza attività; i merge dall'upstream
+  contano come attività.
+- Variabile `ANDARIUM_UPSTREAM` per seguire un'altra repo (deve essere quella da cui il fork deriva).
+

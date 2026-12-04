@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Keep a fork of Kernarium up to date and its Andarium IPA built.
+#
+# On a schedule (every 6 hours) and on demand, the fork's default branch is merged with the upstream repository's
+# (the repository variable ANDARIUM_UPSTREAM, imxieyi/Kernarium by default) through GitHub's "Sync fork"
+# (POST /repos/{fork}/merge-upstream): a fast-forward, or a merge commit beside the fork's own .github, which upstream
+# does not have, so the two never conflict. When that brought new commits, build.yml runs with "release", which
+# publishes Andarium.ipa on the release andarium-<version>-<build>. A push made with the workflow token starts no other
+# workflow, so the build is started explicitly. "Run workflow" with "build" builds even when nothing changed.
+#
+# A conflict (upstream changed a file the fork also changed) stops the job, naming it: sync the fork by hand then.
+# GitHub turns off the schedules of a fork until its Actions are enabled, and of a public repository after 60 days
+# without activity; the commits this workflow merges count as activity.
+
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build and publish the IPA even when upstream has nothing new
+        type: boolean
+        default: false
+
+permissions:
+  contents: write     # merge-upstream updates the default branch
+  actions: write      # start build.yml
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge upstream and build
+    # Not in the upstream repository itself. (A scheduled run's event carries no repository object, so whether this
+    # is a fork, and its default branch, are read from the API below.)
+    if: github.repository != 'imxieyi/Kernarium'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: ${{ vars.ANDARIUM_UPSTREAM || 'imxieyi/Kernarium' }}
+      FORCE: ${{ inputs.build && 'true' || 'false' }}
+    steps:
+      - name: Merge the upstream branch
+        id: merge
+        run: |
+          set -eu
+          parent=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // ""')
+          BRANCH=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          if [ -z "$parent" ]; then
+            echo "::notice::$GITHUB_REPOSITORY is not a fork: there is no upstream to merge"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ "$parent" = "$UPSTREAM" ] || {
+            echo "::error::$GITHUB_REPOSITORY is a fork of '$parent', not of $UPSTREAM (variable ANDARIUM_UPSTREAM)"; exit 1; }
+          before=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
+          upstream=$(gh api "repos/$UPSTREAM/commits/$(gh api "repos/$UPSTREAM" --jq .default_branch)" --jq '.sha')
+          echo "fork $BRANCH: $before"
+          echo "upstream:     $upstream"
+          if ! result=$(gh api -X POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch="$BRANCH" 2>&1); then
+            echo "$result"
+            echo "::error::GitHub could not merge $UPSTREAM into $BRANCH (a conflict?). Sync the fork by hand: the fork's page, Sync fork."
+            exit 1
+          fi
+          echo "$result"
+          after=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .sha)
+          if [ "$after" != "$before" ]; then
+            echo "Merged: $before -> $after"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Already up to date with $UPSTREAM"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "### Sync upstream"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Upstream | $UPSTREAM @ \`${upstream:0:12}\` |"
+            echo "| $BRANCH before | \`${before:0:12}\` |"
+            echo "| $BRANCH after | \`${after:0:12}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and publish the IPA
+        if: steps.merge.outputs.changed == 'true' || env.FORCE == 'true'
+        run: |
+          set -eu
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/dispatches" \
+            -f ref="$BRANCH" -f 'inputs[release]=true'
+          echo "Started build.yml on $BRANCH with release: see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/build.yml"
+          echo "| Build | started (build.yml, release) |" >> "$GITHUB_STEP_SUMMARY"
