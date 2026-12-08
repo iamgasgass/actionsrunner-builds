@@ -29,7 +29,7 @@ struct SettingsView: View {
                         Text("Endpoint Base URL")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        TextField("https://freellmapi.co/v1", text: Bindable(settings).baseURL)
+                        TextField("https://text.pollinations.ai/openai", text: Bindable(settings).baseURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
@@ -39,10 +39,11 @@ struct SettingsView: View {
                     // Quick URL Presets
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            presetButton("Cloud FREE (Senza Server)", url: "https://freellmapi.co/v1")
+                            presetButton("Cloud FREE (Zero Key)", url: "https://text.pollinations.ai/openai")
+                            presetButton("OpenRouter (:free)", url: "https://openrouter.ai/api/v1")
+                            presetButton("Groq (Free)", url: "https://api.groq.com/openai/v1")
+                            presetButton("Gemini (Free)", url: "https://generativelanguage.googleapis.com/v1beta/openai")
                             presetButton("Localhost :3000", url: "http://localhost:3000/v1")
-                            presetButton("Localhost :8000", url: "http://localhost:8000/v1")
-                            presetButton("Mac LAN (.local)", url: "http://macbook.local:3000/v1")
                         }
                     }
 

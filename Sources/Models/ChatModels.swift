@@ -471,7 +471,8 @@ struct PromptSuggestion: Identifiable, Sendable {
 @Observable
 @MainActor
 final class AppSettings {
-    static let defaultCloudEndpoint = "https://freellmapi.co/v1"
+    static let defaultCloudEndpoint = "https://text.pollinations.ai/openai"
+    static let freeModelsCatalogURL = "https://freellmapi.co/models"
 
     var baseURL: String {
         didSet { UserDefaults.standard.set(baseURL, forKey: "llm.baseURL") }
@@ -528,7 +529,13 @@ final class AppSettings {
     init() {
         let defaults = UserDefaults.standard
         let savedBase = defaults.string(forKey: "llm.baseURL")
-        if let savedBase, !savedBase.isEmpty, savedBase != "http://localhost:3000/v1" {
+        let legacyReadOnlyEndpoints = [
+            "http://localhost:3000/v1",
+            "https://freellmapi.co/v1",
+            "https://freellmapi.co",
+            "https://freellmapi.co/models"
+        ]
+        if let savedBase, !savedBase.isEmpty, !legacyReadOnlyEndpoints.contains(savedBase.lowercased()) {
             self.baseURL = savedBase
         } else {
             self.baseURL = Self.defaultCloudEndpoint
@@ -553,7 +560,8 @@ final class AppSettings {
     }
 
     var isCloudFreeMode: Bool {
-        baseURL.lowercased().contains("freellmapi.co")
+        let lower = baseURL.lowercased()
+        return lower.contains("pollinations.ai") || lower.contains("freellmapi.co") || lower.contains("openrouter.ai")
     }
 
     var preferredColorScheme: ColorScheme? {

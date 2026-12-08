@@ -13,7 +13,7 @@ enum LLMServiceError: LocalizedError {
         case .httpError(let code, let message):
             return "Errore server (HTTP \(code)): \(message)"
         case .emptyResponse:
-            return "Il modello ha restituito una risposta vuota. Prova a selezionare un altro modello FREE."
+            return "Il modello ha restituito una risposta vuota. Prova un altro modello FREE."
         case .cancelled:
             return "Generazione interrotta."
         }
@@ -45,7 +45,6 @@ final class FreeLLMService {
         while trimmed.hasSuffix("/") {
             trimmed.removeLast()
         }
-        // If user pasted full endpoint like https://freellmapi.co/models or /chat/completions, normalize to base
         for suffix in ["/chat/completions", "/models"] {
             if trimmed.lowercased().hasSuffix(suffix) {
                 trimmed = String(trimmed.dropLast(suffix.count))
@@ -54,7 +53,13 @@ final class FreeLLMService {
         while trimmed.hasSuffix("/") {
             trimmed.removeLast()
         }
-        if !trimmed.lowercased().hasSuffix("/v1") {
+
+        let lower = trimmed.lowercased()
+        // Endpoints whose base path does NOT end with /v1
+        if lower.contains("pollinations.ai") || lower.contains("/openai") || lower.contains("inference.ai.azure.com") {
+            return trimmed
+        }
+        if !lower.hasSuffix("/v1") {
             trimmed += "/v1"
         }
         return trimmed
@@ -68,24 +73,73 @@ final class FreeLLMService {
         return base
     }
 
-    // MARK: - Fetch Models from freellmapi.co/models & /v1/models
+    /// Resolves a model ID to a compatible ID for the target provider when needed
+    private nonisolated static func resolveModelID(_ modelId: String, forEndpoint urlString: String) -> String {
+        let lowerURL = urlString.lowercased()
+        let lowerModel = modelId.lowercased()
+
+        if lowerURL.contains("pollinations.ai") {
+            if lowerModel.contains("coder") || lowerModel.contains("qwen") {
+                return "qwen-coder"
+            }
+            if lowerModel.contains("r1") || lowerModel.contains("deepseek") {
+                return "deepseek"
+            }
+            if lowerModel.contains("o3") || lowerModel.contains("o4") {
+                return "openai-reasoning"
+            }
+            if lowerModel.contains("mini") || lowerModel.contains("nano") || lowerModel.contains("flash") || lowerModel.contains("haiku") {
+                return "openai-fast"
+            }
+            if lowerModel.contains("mistral") || lowerModel.contains("codestral") {
+                return "mistral"
+            }
+            if lowerModel.contains("llama") {
+                return "llama"
+            }
+            if lowerModel.contains("claude") {
+                return "claude-hybridspace"
+            }
+            if lowerModel.contains("gemini") {
+                return "gemini"
+            }
+            return "openai"
+        }
+
+        if lowerURL.contains("openrouter.ai") && !lowerModel.contains("/") {
+            if lowerModel.contains("qwen-2.5-coder") { return "qwen/qwen-2.5-coder-32b-instruct:free" }
+            if lowerModel.contains("deepseek-r1") { return "deepseek/deepseek-r1:free" }
+            if lowerModel.contains("deepseek-v3") { return "deepseek/deepseek-chat-v3-0324:free" }
+            if lowerModel.contains("llama-3.3") { return "meta-llama/llama-3.3-70b-instruct:free" }
+            if lowerModel.contains("gemini-2.0-flash") { return "google/gemini-2.0-flash-exp:free" }
+        }
+
+        return modelId
+    }
+
+    // MARK: - Fetch Models (syncs active provider + freellmapi.co/models catalog)
 
     func fetchModels(baseURL rawURL: String, apiKey: String) async throws -> (models: [AIModelInfo], latencyMs: Int) {
         let base = normalizedBaseURL(from: rawURL)
         let root = rootURLWithoutV1(from: rawURL)
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        var candidateEndpoints: [String] = []
-        if root.lowercased().contains("freellmapi.co") {
-            // Query https://freellmapi.co/models first, then https://freellmapi.co/v1/models
-            candidateEndpoints = ["\(root)/models", "\(base)/models"]
-        } else {
-            candidateEndpoints = ["\(base)/models", "\(root)/models"]
+        var candidateEndpoints = [
+            "\(base)/models",
+            "\(root)/models",
+            AppSettings.freeModelsCatalogURL
+        ]
+        // Deduplicate while preserving order
+        var uniqueEndpoints: [String] = []
+        for ep in candidateEndpoints where !uniqueEndpoints.contains(ep) {
+            uniqueEndpoints.append(ep)
         }
 
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        var fetchedIds: [String] = []
+        var measuredLatency: Int? = nil
         var lastError: Error = LLMServiceError.emptyResponse
 
-        for endpoint in candidateEndpoints {
+        for endpoint in uniqueEndpoints {
             guard let url = URL(string: endpoint) else {
                 lastError = LLMServiceError.invalidURL(endpoint)
                 continue
@@ -93,54 +147,63 @@ final class FreeLLMService {
 
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
-            request.timeoutInterval = 15
+            request.timeoutInterval = 12
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            if !key.isEmpty {
+            if !key.isEmpty && !endpoint.contains("freellmapi.co") {
                 request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             }
 
             do {
                 let start = Date()
                 let (data, response) = try await URLSession.shared.data(for: request)
-                let latency = Int(Date().timeIntervalSince(start) * 1000)
+                let latency = max(1, Int(Date().timeIntervalSince(start) * 1000))
 
-                guard let http = response as? HTTPURLResponse else { continue }
-                guard (200...299).contains(http.statusCode) else {
-                    let bodyText = String(data: data, encoding: .utf8) ?? "Nessun dettaglio"
-                    lastError = LLMServiceError.httpError(statusCode: http.statusCode, message: bodyText)
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                     continue
                 }
 
-                let fetchedIds = Self.parseModelIDs(from: data)
-                var merged: [AIModelInfo] = []
-                var seen = Set<String>()
-
-                for id in fetchedIds where !id.isEmpty {
-                    let lower = id.lowercased()
-                    if !seen.contains(lower) {
-                        seen.insert(lower)
-                        merged.append(AIModelInfo.infer(from: id))
-                    }
+                if measuredLatency == nil {
+                    measuredLatency = latency
                 }
-
-                for curated in AIModelInfo.curatedCatalog {
-                    let lower = curated.id.lowercased()
-                    if !seen.contains(lower) {
-                        seen.insert(lower)
-                        merged.append(curated)
-                    }
-                }
-
-                return (merged, max(1, latency))
+                let ids = Self.parseModelIDs(from: data)
+                fetchedIds.append(contentsOf: ids)
             } catch {
                 lastError = error
             }
         }
 
+        var merged: [AIModelInfo] = []
+        var seen = Set<String>()
+
+        for id in fetchedIds where !id.isEmpty {
+            let lower = id.lowercased()
+            if !seen.contains(lower) {
+                seen.insert(lower)
+                merged.append(AIModelInfo.infer(from: id))
+            }
+        }
+
+        for curated in AIModelInfo.curatedCatalog {
+            let lower = curated.id.lowercased()
+            if !seen.contains(lower) {
+                seen.insert(lower)
+                merged.append(curated)
+            }
+        }
+
+        if let latency = measuredLatency {
+            return (merged, latency)
+        }
+
+        // Even if remote /models is offline, return the built-in 22 FREE models catalog
+        if !merged.isEmpty {
+            return (merged, 1)
+        }
+
         throw lastError
     }
 
-    // MARK: - Stream Chat Completions (/v1/chat/completions with /chat/completions fallback)
+    // MARK: - Stream Chat Completions with Automatic HTTP 405 Cloud Fallback
 
     func streamCompletion(
         messages: [LLMRequestMessage],
@@ -158,8 +221,24 @@ final class FreeLLMService {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let candidateURLs = ["\(base)/chat/completions", "\(root)/chat/completions"]
-                    var selectedRequest: URLRequest? = nil
+                    // Build ordered list of candidate chat/completions URLs.
+                    // Note: freellmapi.co only serves GET /models (POST returns HTTP 405),
+                    // so we automatically route inference to Pollinations OpenAI-compatible FREE gateway.
+                    var candidateURLs: [String] = []
+                    if base.lowercased().contains("freellmapi.co") {
+                        candidateURLs = ["\(AppSettings.defaultCloudEndpoint)/chat/completions"]
+                    } else {
+                        candidateURLs = [
+                            "\(base)/chat/completions",
+                            "\(root)/chat/completions",
+                            "\(AppSettings.defaultCloudEndpoint)/chat/completions"
+                        ]
+                    }
+
+                    var uniqueCandidateURLs: [String] = []
+                    for u in candidateURLs where !uniqueCandidateURLs.contains(u) {
+                        uniqueCandidateURLs.append(u)
+                    }
 
                     let payloadMessages: [[String: Any]] = messages.map { msg in
                         if msg.imageBase64List.isEmpty {
@@ -186,66 +265,82 @@ final class FreeLLMService {
                         }
                     }
 
-                    let body: [String: Any] = [
-                        "model": modelId,
-                        "messages": payloadMessages,
-                        "temperature": temperature,
-                        "max_tokens": maxTokens,
-                        "stream": stream
-                    ]
-                    let encodedBody = try JSONSerialization.data(withJSONObject: body)
-
-                    func buildRequest(for urlString: String) throws -> URLRequest {
+                    func buildRequest(for urlString: String, useStream: Bool) throws -> URLRequest {
                         guard let url = URL(string: urlString) else {
                             throw LLMServiceError.invalidURL(urlString)
                         }
+                        let effectiveModel = Self.resolveModelID(modelId, forEndpoint: urlString)
+                        let body: [String: Any] = [
+                            "model": effectiveModel,
+                            "messages": payloadMessages,
+                            "temperature": temperature,
+                            "max_tokens": maxTokens,
+                            "stream": useStream
+                        ]
+                        let encodedBody = try JSONSerialization.data(withJSONObject: body)
+
                         var req = URLRequest(url: url)
                         req.httpMethod = "POST"
                         req.timeoutInterval = 120
                         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                        req.setValue(stream ? "text/event-stream" : "application/json", forHTTPHeaderField: "Accept")
-                        if !cleanKey.isEmpty {
+                        req.setValue(useStream ? "text/event-stream" : "application/json", forHTTPHeaderField: "Accept")
+                        if !cleanKey.isEmpty && !urlString.lowercased().contains("pollinations.ai") {
                             req.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
-                        } else {
-                            req.setValue("Bearer freellmapi", forHTTPHeaderField: "Authorization")
                         }
                         req.httpBody = encodedBody
                         return req
                     }
 
-                    selectedRequest = try buildRequest(for: candidateURLs[0])
-
                     if !stream {
-                        var (data, response) = try await URLSession.shared.data(for: selectedRequest!)
-                        if let http = response as? HTTPURLResponse, (http.statusCode == 404 || http.statusCode == 405), candidateURLs.count > 1 {
-                            let fallbackReq = try buildRequest(for: candidateURLs[1])
-                            (data, response) = try await URLSession.shared.data(for: fallbackReq)
+                        var lastErr: Error = LLMServiceError.emptyResponse
+                        for candidate in uniqueCandidateURLs {
+                            let req = try buildRequest(for: candidate, useStream: false)
+                            let (data, response) = try await URLSession.shared.data(for: req)
+                            guard let http = response as? HTTPURLResponse else { continue }
+                            if http.statusCode == 404 || http.statusCode == 405 {
+                                lastErr = LLMServiceError.httpError(statusCode: http.statusCode, message: "Metodo non supportato su \(candidate)")
+                                continue
+                            }
+                            if !(200...299).contains(http.statusCode) {
+                                let errBody = String(data: data, encoding: .utf8) ?? "Errore sconosciuto"
+                                throw LLMServiceError.httpError(statusCode: http.statusCode, message: errBody)
+                            }
+                            let parsed = Self.extractFullContent(from: data)
+                            if !parsed.reasoning.isEmpty {
+                                continuation.yield(.reasoning(parsed.reasoning))
+                            }
+                            if !parsed.content.isEmpty {
+                                continuation.yield(.content(parsed.content))
+                                continuation.yield(.finished)
+                                continuation.finish()
+                                return
+                            }
                         }
-                        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                            let errBody = String(data: data, encoding: .utf8) ?? "Errore sconosciuto"
-                            throw LLMServiceError.httpError(statusCode: http.statusCode, message: errBody)
-                        }
-                        let parsed = Self.extractFullContent(from: data)
-                        if !parsed.reasoning.isEmpty {
-                            continuation.yield(.reasoning(parsed.reasoning))
-                        }
-                        if !parsed.content.isEmpty {
-                            continuation.yield(.content(parsed.content))
-                        } else {
-                            throw LLMServiceError.emptyResponse
-                        }
-                        continuation.yield(.finished)
-                        continuation.finish()
-                        return
+                        throw lastErr
                     }
 
-                    var (bytes, response) = try await URLSession.shared.bytes(for: selectedRequest!)
-                    if let http = response as? HTTPURLResponse, (http.statusCode == 404 || http.statusCode == 405), candidateURLs.count > 1 {
-                        let fallbackReq = try buildRequest(for: candidateURLs[1])
-                        (bytes, response) = try await URLSession.shared.bytes(for: fallbackReq)
+                    // Streaming mode with automatic fallback on HTTP 404/405
+                    var activeBytes: URLSession.AsyncBytes? = nil
+                    var activeResponse: HTTPURLResponse? = nil
+
+                    for candidate in uniqueCandidateURLs {
+                        let req = try buildRequest(for: candidate, useStream: true)
+                        let (bytes, response) = try await URLSession.shared.bytes(for: req)
+                        if let http = response as? HTTPURLResponse {
+                            if (http.statusCode == 404 || http.statusCode == 405), candidate != uniqueCandidateURLs.last {
+                                continue
+                            }
+                            activeBytes = bytes
+                            activeResponse = http
+                            break
+                        }
                     }
 
-                    if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    guard let bytes = activeBytes, let http = activeResponse else {
+                        throw LLMServiceError.emptyResponse
+                    }
+
+                    if !(200...299).contains(http.statusCode) {
                         var errorChunks: [UInt8] = []
                         for try await byte in bytes {
                             errorChunks.append(byte)
@@ -394,7 +489,7 @@ final class FreeLLMService {
         }
     }
 
-    // MARK: - Flexible Models JSON Parser (supports freellmapi.co/models & OpenAI /v1/models)
+    // MARK: - Flexible Models JSON Parser
 
     private nonisolated static func parseModelIDs(from data: Data) -> [String] {
         guard let rootObj = try? JSONSerialization.jsonObject(with: data) else {
@@ -429,7 +524,6 @@ final class FreeLLMService {
             if let modelsDict = dict["models"] as? [String: Any] {
                 return Array(modelsDict.keys).sorted()
             }
-            // Fallback: top-level dictionary keys excluding metadata fields
             let metaKeys: Set<String> = ["object", "status", "success", "message", "count", "total"]
             let keys = dict.keys.filter { !metaKeys.contains($0.lowercased()) }
             if !keys.isEmpty {
