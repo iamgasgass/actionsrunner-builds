@@ -7,6 +7,9 @@ struct AutomaticFileRequest: Sendable {
     let formatID: String
     let fileExtension: String
     let suggestedFileName: String
+    /// Explicitly named files and structural requirements inferred from the user's
+    /// request. ZIPs are not exported until all these entries are present.
+    let requiredFilePaths: [String]
 
     var customExtension: String {
         formatID == GeneratedFileFormat.custom.rawValue ? fileExtension : ""
@@ -74,11 +77,11 @@ enum AutomaticFileGeneration {
         let normalized = lower.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
 
         let explicitVerbs = [
-            "crea", "creare", "creami", "crei", "genera", "generare", "generami", "generi",
-            "prepara", "preparare", "preparami", "prepari", "produci", "produrre", "esporta",
+            "crea", "creare", "creami", "crei", "creo", "creiamo", "creerò", "genera", "generare", "generami", "generi",
+            "prepara", "preparare", "preparami", "prepari", "preparo", "prepariamo", "produci", "produrre", "esporta",
             "esportare", "allega", "allegare", "salva", "salvare", "salvami", "salva come",
             "scarica", "scaricare", "scaricami", "download", "stampa", "stampami", "fammi", "fai", "costruisci",
-            "realizza", "realizzami", "realizzare", "sviluppa", "sviluppami", "sviluppare",
+            "realizza", "realizzami", "realizzare", "realizzo", "sviluppa", "sviluppami", "sviluppare", "sviluppo",
             "implementa", "implementami", "implementare", "progetta", "progettami", "progettare",
             "costruiscimi", "componi", "componimi", "redigi", "redigimi", "scrivi", "scrivimi",
             "scrivere", "vorrei", "voglio", "mi serve", "mi occorre", "dammi", "fornisci",
@@ -150,24 +153,61 @@ enum AutomaticFileGeneration {
         return AutomaticFileRequest(
             formatID: selected.formatID,
             fileExtension: selected.extension,
-            suggestedFileName: "\(name).\(selected.extension)"
+            suggestedFileName: "\(name).\(selected.extension)",
+            requiredFilePaths: requiredFilePaths(in: prompt, fileExtension: selected.extension)
         )
     }
 
+    /// Token budget for a single generation pass. Free providers often enforce a
+    /// much lower output ceiling than their advertised context window; large files
+    /// are completed with bounded continuation calls instead of one oversized call.
     static func recommendedMaxTokens(for request: AutomaticFileRequest) -> Int {
-        // The normal chat default is 2,048 tokens, which is often too small for a
-        // complete document or a multi-file project. Raise the budget automatically.
-        if request.fileExtension.lowercased() == "zip" || usesBinaryPayload(for: request.fileExtension) {
-            return 16_384
+        // Keep individual passes conservative for FREE endpoints. Large ZIPs are
+        // finished with bounded continuations rather than a single oversized output.
+        _ = request
+        return 2_048
+    }
+
+    static func recoveryAttempts(for request: AutomaticFileRequest) -> Int {
+        request.fileExtension.lowercased() == "zip" ? 5 : 2
+    }
+
+    /// Produces a provider-agnostic continuation/retry instruction. It deliberately
+    /// distinguishes a truncated structured response from a model that ignored the
+    /// output contract entirely.
+    static func recoveryInstruction(
+        for request: AutomaticFileRequest,
+        previousResponse: String,
+        attempt: Int
+    ) -> String {
+        let hasStartedProtocol = previousResponse.contains(startMarker)
+            && previousResponse.contains(contentMarker)
+        let requiredFiles = request.requiredFilePaths.isEmpty
+            ? ""
+            : "File/strutture obbligatorie da verificare: \(request.requiredFilePaths.joined(separator: ", ")). Non ometterle."
+        if hasStartedProtocol && !previousResponse.contains(endMarker) {
+            return """
+            CONTINUAZIONE OBBLIGATORIA DEL FILE (tentativo \(attempt)).
+            La risposta precedente è stata interrotta prima del marcatore finale. Continua ESATTAMENTE dal punto in cui si è fermata, senza ripetere il testo già emesso, senza ripetere l'intestazione e senza aprire un nuovo blocco.
+            Mantieni il formato .\(request.fileExtension). Per ZIP completa il file attualmente aperto, poi aggiungi gli altri file essenziali del progetto. \(requiredFiles) Termina SOLO quando il contenuto è completo, emettendo \(endMarker) su una riga separata.
+            Restituisci esclusivamente il testo da aggiungere alla risposta precedente. Non aggiungere spiegazioni.
+            """
         }
-        return 8_192
+
+        return """
+        CORREZIONE DELLA RISPOSTA FILE (tentativo \(attempt)).
+        La risposta precedente non contiene un allegato completo nel protocollo richiesto. Rigenera ORA il file .\(request.fileExtension) richiesto dall'utente, usando il contratto presente nelle istruzioni di sistema.
+        Restituisci il blocco completo con tutti i marcatori esatti. Non scrivere una spiegazione al posto del file e non dichiarare che il file è pronto se manca il contenuto.
+        Per un archivio ZIP privilegia un progetto minimo ma realmente utilizzabile: includi i sorgenti essenziali, README.md, project.yml e la workflow GitHub Actions quando pertinenti alla richiesta. \(requiredFiles) Evita file superflui e non usare placeholder come "TODO", "implement here" o "omitted for brevity".
+        Mantieni ogni file conciso per rispettare i limiti di output del modello. Se il limite viene raggiunto, fermati solo al termine di una riga e lascia che la continuazione successiva completi l'archivio.
+        """
     }
 
     static func systemInstruction(for request: AutomaticFileRequest) -> String {
         let binary = usesBinaryPayload(for: request.fileExtension)
         let encoding = binary ? "base64" : "utf-8"
         let contentRule = binary
-            ? "Restituisci SOLO il Base64 dei byte del file richiesto, senza prefissi data:, spazi, spiegazioni o blocchi Markdown. La risposta deve essere un Base64 valido e decodificabile."
+            ? "Dopo il marcatore di contenuto inserisci SOLO il Base64 puro dei byte del file, senza prefisso data:, spazi, spiegazioni o blocchi Markdown. Non omettere però intestazione, marcatore iniziale, marcatore contenuto e marcatore finale del protocollo."
             : "Restituisci il contenuto testuale completo e valido per il formato richiesto."
         return """
 
@@ -187,9 +227,11 @@ enum AutomaticFileGeneration {
 
         REGOLE IMPORTANTI:
         - Non omettere il blocco: l'app lo trasforma in un allegato reale e scaricabile direttamente nella risposta della chat.
+        - Per ZIP, file e strutture obbligatorie richieste dall'utente: \(request.requiredFilePaths.isEmpty ? "nessun nome aggiuntivo specificato" : request.requiredFilePaths.joined(separator: ", ")). Ogni elemento deve apparire come intestazione di un file nel manifesto, non solo essere menzionato nel README.
         - \(contentRule)
         - Non inventare contenuti binari: se il modello non è tecnicamente in grado di produrre byte validi, non dichiarare di aver generato il file.
         - Per ZIP, dentro il contenuto crea un manifesto multi-file: per ogni file testuale usa `=== FILE: percorso/nome.ext ===` e poi il contenuto integrale. Per eventuali file binari usa `=== BASE64 FILE: percorso/nome.ext ===` seguito dal Base64 puro dei byte. Includi README e tutti i file necessari. Non usare percorsi assoluti o segmenti `..`.
+        - I provider gratuiti possono limitare ogni singola risposta: per ZIP mantieni i file essenziali, chiudi ogni file su una riga completa e non inserire tutto il progetto in un singolo file monolitico. L'app può chiederti di continuare in passaggi successivi; in quel caso non ripetere il contenuto già prodotto.
         - Per XLSX, restituisci CSV valido con intestazioni; l'app lo convertirà in un vero workbook XLSX.
         - Per PPTX, separa le diapositive con `--- SLIDE ---`; la prima riga di ogni diapositiva è il titolo e le successive sono i punti.
         - Per DOCX, PDF, EPUB e RTF, restituisci testo ben strutturato con titoli e paragrafi.
@@ -207,9 +249,16 @@ enum AutomaticFileGeneration {
         return String(rawResponse[..<start.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func parsePayload(from rawResponse: String) -> AutomaticFilePayload? {
-        guard let start = rawResponse.range(of: startMarker),
-              let end = rawResponse.range(of: endMarker, range: start.upperBound..<rawResponse.endIndex) else {
+    static func parsePayload(
+        from rawResponse: String,
+        expectedRequest: AutomaticFileRequest? = nil
+    ) -> AutomaticFilePayload? {
+        guard let start = rawResponse.range(of: startMarker) else {
+            return parseUnwrappedPayload(rawResponse, expectedRequest: expectedRequest)
+        }
+        guard let end = rawResponse.range(of: endMarker, range: start.upperBound..<rawResponse.endIndex) else {
+            // A partial protocol envelope is a truncated response, not plain file
+            // content. Let the bounded continuation mechanism finish it first.
             return nil
         }
 
@@ -238,6 +287,11 @@ enum AutomaticFileGeneration {
         let contentEncoding = (fields["content-encoding"] ?? "utf-8").lowercased()
         guard contentEncoding == "utf-8" || contentEncoding == "base64" else { return nil }
         let fileName = sanitizeSuggestedFileName(rawFileName)
+        if formatID == GeneratedFileFormat.zip.rawValue,
+           let expectedRequest,
+           !containsRequiredFiles(in: content, required: expectedRequest.requiredFilePaths) {
+            return nil
+        }
         let assistantText = String(rawResponse[..<start.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
 
         return AutomaticFilePayload(
@@ -248,6 +302,164 @@ enum AutomaticFileGeneration {
             content: content,
             assistantText: assistantText
         )
+    }
+
+    /// Fallback for otherwise capable providers that return the requested payload but
+    /// omit the private envelope. It is intentionally strict for ZIP (requires file
+    /// manifest markers) and refuses binary output unless Base64 was explicitly framed.
+    private static func parseUnwrappedPayload(
+        _ rawResponse: String,
+        expectedRequest: AutomaticFileRequest?
+    ) -> AutomaticFilePayload? {
+        guard let request = expectedRequest else { return nil }
+        let trimmed = rawResponse.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // Never reinterpret a malformed binary response as UTF-8 bytes.
+        if usesBinaryPayload(for: request.fileExtension) { return nil }
+
+        if request.fileExtension.lowercased() == "zip" {
+            let lines = trimmed.components(separatedBy: .newlines)
+            guard let firstManifestLine = lines.firstIndex(where: {
+                $0.hasPrefix("=== FILE: ") || $0.hasPrefix("=== BASE64 FILE: ")
+            }) else {
+                return nil
+            }
+            var manifest = lines[firstManifestLine...].joined(separator: "\n")
+            manifest = stripSingleOuterCodeFence(manifest)
+            guard manifest.contains("=== FILE: ") || manifest.contains("=== BASE64 FILE: "),
+                  containsRequiredFiles(in: manifest, required: request.requiredFilePaths) else {
+                return nil
+            }
+            let preface = lines[..<firstManifestLine].joined(separator: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return AutomaticFilePayload(
+                fileName: request.suggestedFileName,
+                formatID: GeneratedFileFormat.zip.rawValue,
+                customExtension: "",
+                contentEncoding: "utf-8",
+                content: manifest,
+                assistantText: preface
+            )
+        }
+
+        let content = stripSingleOuterCodeFence(trimmed)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty else { return nil }
+        return AutomaticFilePayload(
+            fileName: request.suggestedFileName,
+            formatID: request.formatID,
+            customExtension: request.customExtension,
+            contentEncoding: "utf-8",
+            content: content,
+            assistantText: "Ho preparato il file richiesto. Puoi salvarlo o condividerlo dall'allegato qui sotto."
+        )
+    }
+
+    private static func requiredFilePaths(in prompt: String, fileExtension: String) -> [String] {
+        guard fileExtension.lowercased() == "zip" else { return [] }
+        let lower = prompt.lowercased()
+        let knownExtensions = "swift|yml|yaml|md|json|plist|xml|html|css|js|ts|py|sh|toml|txt|xcassets|strings"
+        let pattern = #"(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+\.(?:"# + knownExtensions + #")\b"#
+        let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+        let range = NSRange(prompt.startIndex..., in: prompt)
+        var required: [String] = []
+        for match in regex?.matches(in: prompt, range: range) ?? [] {
+            guard let matchRange = Range(match.range, in: prompt) else { continue }
+            let path = String(prompt[matchRange]).trimmingCharacters(in: CharacterSet(charactersIn: #"'`.,;:()[]{}"#))
+            if !path.isEmpty && !required.contains(where: { $0.caseInsensitiveCompare(path) == .orderedSame }) {
+                required.append(path)
+            }
+        }
+
+        // A SwiftUI project needs at least one Swift source. A GitHub publishing
+        // request also gets a README requirement so setup instructions are packaged.
+        if lower.contains("swiftui") || lower.contains("swift ui") {
+            required.append("*.swift")
+        }
+        if lower.contains("github") || lower.contains("git hub") {
+            if !required.contains(where: { $0.lowercased() == "readme.md" }) {
+                required.append("README.md")
+            }
+            // A GitHub Actions workflow is only discovered automatically when it
+            // lives under .github/workflows. Normalize a user-mentioned build.yml
+            // to that canonical location for a SwiftUI/app project.
+            let isAppProject = lower.contains("swiftui") || lower.contains("swift ui") ||
+                lower.contains("progetto ios") || lower.contains("ios project") || lower.contains("app ios")
+            if isAppProject {
+                for index in required.indices where required[index].lowercased() == "build.yml" || required[index].lowercased() == "build.yaml" {
+                    let ext = required[index].lowercased().hasSuffix(".yaml") ? "build.yaml" : "build.yml"
+                    required[index] = ".github/workflows/\(ext)"
+                }
+                if !required.contains(where: { $0.lowercased().hasPrefix(".github/workflows/build.") }) {
+                    required.append(".github/workflows/build.yml")
+                }
+            }
+        }
+        return required
+    }
+
+    private static func containsRequiredFiles(in manifest: String, required: [String]) -> Bool {
+        guard !required.isEmpty else { return true }
+
+        // Keep each manifest path paired with its actual body. A header-only file
+        // must never satisfy a required project/workflow file.
+        var entries: [(path: String, body: String)] = []
+        var activePath: String?
+        var activeBody: [String] = []
+
+        func flushEntry() {
+            guard let activePath else { return }
+            let normalizedPath = activePath.replacingOccurrences(of: "\\", with: "/").lowercased()
+            entries.append((normalizedPath, activeBody.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+
+        for line in manifest.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let prefixes = ["=== FILE: ", "=== BASE64 FILE: "]
+            if let prefix = prefixes.first(where: { trimmed.hasPrefix($0) }), trimmed.hasSuffix(" ===") {
+                flushEntry()
+                let start = trimmed.index(trimmed.startIndex, offsetBy: prefix.count)
+                let end = trimmed.index(trimmed.endIndex, offsetBy: -4)
+                activePath = String(trimmed[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+                activeBody = []
+            } else if activePath != nil {
+                activeBody.append(line)
+            }
+        }
+        flushEntry()
+
+        let nonEmptyEntries = entries.filter { !$0.body.isEmpty }
+        return required.allSatisfy { requirement in
+            if requirement.hasPrefix("*.") {
+                let suffix = String(requirement.dropFirst()).lowercased()
+                return nonEmptyEntries.contains { $0.path.hasSuffix(suffix) }
+            }
+
+            let normalized = requirement.replacingOccurrences(of: "\\", with: "/").lowercased()
+            if normalized.contains("/") {
+                // Explicit required paths (notably GitHub Actions workflows) must
+                // exist at that exact path; a root-level build.yml is not equivalent.
+                return nonEmptyEntries.contains { $0.path == normalized }
+            }
+            let leaf = normalized.split(separator: "/").last.map(String.init) ?? normalized
+            return nonEmptyEntries.contains { entry in
+                entry.path == normalized || entry.path.split(separator: "/").last.map(String.init) == leaf
+            }
+        }
+    }
+
+    private static func stripSingleOuterCodeFence(_ source: String) -> String {
+        var lines = source.components(separatedBy: .newlines)
+        guard let first = lines.first?.trimmingCharacters(in: .whitespaces),
+              first.hasPrefix("```"),
+              lines.count >= 2,
+              lines.last?.trimmingCharacters(in: .whitespaces) == "```" else {
+            return source
+        }
+        lines.removeFirst()
+        lines.removeLast()
+        return lines.joined(separator: "\n")
     }
 
     private static func firstRequestedExtension(in prompt: String) -> String? {
@@ -280,6 +492,30 @@ enum AutomaticFileGeneration {
         lower: String,
         explicitExtension: String?
     ) -> (formatID: String, extension: String) {
+        // The requested container has priority over extensions mentioned for files
+        // that will live INSIDE it. Example: "make a ZIP containing project.yml".
+        let assetOnlyRequest = ["logo", "icona", "grafica", "immagine", "foto"].contains { lower.contains($0) }
+        let explicitContainerRequest = ["zip", "archivio", "archive", "repository", "più file", "piu file", "cartelle"]
+            .contains { lower.contains($0) }
+        let appProjectRequest = ["applicazione", "app ios", "ios app", "android app", "web app", "website"]
+            .contains { lower.contains($0) }
+            || lower.range(of: #"\bapp\b"#, options: .regularExpression) != nil
+        // Do not mistake the filename "project.yml" for a request to package a
+        // whole software project. A natural-language project mention is standalone.
+        let namedProjectRequest = [
+            "progetto completo", "progetto swiftui", "progetto ios", "progetto web", "progetto android",
+            "progetto python", "progetto con", "swiftui project", "ios project", "web project",
+            "android project", "python project", "complete project", "full project", "project with",
+            "project containing", "project including", "software project"
+        ].contains { lower.contains($0) }
+        let explicitDocumentExtension = ["pdf", "docx", "xlsx", "pptx", "csv", "txt", "md"]
+            .contains(explicitExtension ?? "")
+        let projectPackageRequest = explicitContainerRequest || appProjectRequest ||
+            (namedProjectRequest && !assetOnlyRequest && !explicitDocumentExtension)
+        if projectPackageRequest {
+            return (GeneratedFileFormat.zip.rawValue, "zip")
+        }
+
         if let ext = explicitExtension {
             let known: [String: String] = [
                 "htm": "html", "mjs": "javascript", "cjs": "javascript", "markdown": "markdown",
@@ -290,25 +526,6 @@ enum AutomaticFileGeneration {
             return (GeneratedFileFormat.custom.rawValue, ext)
         }
 
-        let assetOnlyRequest = ["logo", "icona", "grafica", "immagine", "foto"].contains { lower.contains($0) }
-        let projectPackageRequest =
-            lower.contains("zip") ||
-            lower.contains("repository") ||
-            lower.contains("software") ||
-            lower.contains("applicazione") ||
-            lower.contains("app ios") ||
-            lower.contains("ios app") ||
-            lower.contains("android app") ||
-            lower.contains("web app") ||
-            lower.contains("website") ||
-            lower.range(of: #"\bapp\b"#, options: .regularExpression) != nil ||
-            lower.contains("più file") ||
-            lower.contains("piu file") ||
-            lower.contains("cartelle") ||
-            ((lower.contains("project") || lower.contains("progetto")) && !assetOnlyRequest)
-        if projectPackageRequest {
-            return (GeneratedFileFormat.zip.rawValue, "zip")
-        }
         if lower.contains("powerpoint") || lower.contains("presentazione") || lower.contains("slide") {
             return (GeneratedFileFormat.pptx.rawValue, "pptx")
         }

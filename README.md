@@ -7,7 +7,7 @@ Client AI nativo per iOS progettato interamente con **Apple Liquid Glass UI** (i
 ## Funzionalità Principali
 
 - **Liquid Glass UI Nativa (iOS 26+)**: Barre flottanti, capsule interattive, effetti rifrattivi `GlassEffectContainer`, sfondi dinamici *Aurora Mesh*, *Pure Glass* e *Obsidian*.
-- **Provider OpenAI-compatible**: streaming SSE, rilevamento modelli per gli endpoint compatibili, catalogo locale da 436 voci e supporto per ID personalizzati.
+- **Provider OpenAI-compatible**: streaming SSE e rilevamento dei soli modelli pubblicati dall'endpoint attivo. Il catalogo statico da 436 voci fornisce metadati/ricerca, ma non viene mostrato come lista di modelli eseguibili se il provider non li conferma.
   - Parsing nativo dei blocchi di ragionamento `<think>...</think>` e `reasoning_content` con fisarmonica collassabile *"Ragionamento (Xs)"*.
 - **Esperienza ChatGPT per iOS Completa**:
   - **Drawer laterale con gesture edge-swipe**: Cronologia persistente con **SwiftData**, ricerca istantanea nei titoli e nei messaggi, chat fissate in alto, raggruppamento cronologico (*Oggi*, *Ieri*, *Ultimi 7 giorni*, *Precedenti*).
@@ -23,10 +23,12 @@ Client AI nativo per iOS progettato interamente con **Apple Liquid Glass UI** (i
 ## Configurazione Backend
 
 1. **Primo avvio**: l'app usa `https://text.pollinations.ai/openai` (Classic API Zero-Key), senza Mac e senza API key.
-2. **Provider con chiave personale**: apri Impostazioni e scegli OpenRouter, Google AI Studio, Groq, NVIDIA NIM o Mistral; inserisci la chiave fornita dal provider.
-3. **Router FreeLLMAPI locale opzionale**: se esegui il router su un computer, usa l'indirizzo LAN del computer (ad esempio `http://192.168.1.X:3001/v1`) e la chiave corrispondente. Non usare `localhost` da un iPhone fisico.
+2. **OpenRouter FREE**: il preset `OpenRouter (:free)` mostra soltanto le varianti con suffisso `:free` e aggiunge `openrouter/free`, che sceglie automaticamente un modello gratuito disponibile. Richiede una API key OpenRouter; i free tier sono soggetti a limiti e disponibilità.
+3. **Modelli Pollinations Gen**: seleziona il preset `Pollinations Gen (API Key)`, inserisci una Secret API key valida e aggiorna la discovery. Il catalogo dipende dai permessi e dalle disponibilità del tuo account; non tutti i modelli sono gratuiti.
+4. **Provider con chiave personale**: apri Impostazioni e scegli Google AI Studio, Groq, NVIDIA NIM o Mistral; inserisci la chiave fornita dal provider. Ogni cambio preset sincronizza automaticamente l'elenco remoto.
+5. **Router FreeLLMAPI locale opzionale**: se esegui il router su un computer, usa l'indirizzo LAN del computer (ad esempio `http://192.168.1.X:3001/v1`) e la chiave unificata corrispondente. Non usare `localhost` da un iPhone fisico. La discovery interroga `GET /v1/models?available=true`, così non mostra modelli senza un provider/una chiave pronti.
 
-**Nota sul catalogo**: le 436 voci sono mantenute localmente per consultazione e selezione. Classic API anonima attualmente espone `openai-fast`; in Zero-Key le selezioni vengono perciò inviate a quel backend, non a 436 provider differenti. Per un provider specifico, configurare il suo endpoint e la sua API key.
+**Nota sul catalogo**: le 436 voci sono metadati locali, non 436 backend gratuiti. La Classic API anonima espone attualmente solo `openai-fast`; Claude, Gemini e DeepSeek non vengono eseguiti tramite Classic Zero-Key. Per usare un modello specifico, l'endpoint attivo deve pubblicarlo e accettare le richieste per quell'ID.
 
 ---
 
@@ -85,7 +87,7 @@ Le versioni precedenti hanno sperimentato alias Pollinations e provider gratuiti
 
 - **Default diretto per iPhone**: `https://text.pollinations.ai/openai`, senza Mac e senza chiave API. La migrazione una tantum sostituisce il vecchio default v11 `http://localhost:3001/v1`, ma conserva gli endpoint cloud o LAN che l'utente aveva configurato esplicitamente.
 - **Endpoint Classic corretto**: il POST viene inviato direttamente a `/openai`; la discovery usa `/models` sullo stesso host (non `/openai/chat/completions` o `/openai/models`).
-- **Compatibilità del catalogo**: le 436 voci rimangono in `ModelPickerSheetView`. L'endpoint Classic anonimo pubblica attualmente `openai-fast` come modello disponibile; perciò in modalità Zero-Key ogni selezione viene instradata a `openai-fast`, non al provider dichiarato dalla voce. La UI e le impostazioni lo indicano esplicitamente.
+- **Compatibilità del catalogo (comportamento v12, aggiornato in v13.5)**: il file da 436 voci è stato conservato come metadati. La versione v13.5 mostra nel selettore soltanto gli ID confermati dall'endpoint attivo; Classic anonima espone `openai-fast`.
 - **Protezione rate-limit**: in Classic Zero-Key non viene effettuato un secondo invio per generare il titolo della chat: il titolo viene costruito localmente dal primo prompt. Le richieste anonime non vengono ritentate automaticamente dopo HTTP 429.
 - **Multimodalità**: l'endpoint Classic anonimo pubblica un modello solo testo; l'invio di immagini con questo preset produce un messaggio esplicito, anziché inviare payload non supportati.
 - **Preset**: Classic API Zero-Key è in prima posizione, seguita dai preset per OpenRouter, Google AI Studio, Groq, NVIDIA NIM e Mistral; il router FreeLLMAPI locale resta disponibile come opzione.
@@ -106,6 +108,29 @@ Classic Zero-Key non è un aggregatore per tutti i 436 modelli. La lista remota 
 
 
 
+## v13.6 — Correzioni FREE e validazione rigorosa dei progetti ZIP
+
+- **Modelli realmente selezionabili**: il cambio preset sincronizza il provider; il pulsante di invio blocca un ID non confermato dal backend, invece di usare un modello rimasto memorizzato da un provider precedente. Classic anonima continua a mostrare solo `openai-fast`.
+- **OpenRouter Free Auto**: l'alias `openrouter/free` viene reso selezionabile dopo una risposta valida e non vuota del catalogo, anche quando il catalogo pubblica solo ID a pagamento; le varianti `:free` restano filtrate.
+- **ZIP per progetti SwiftUI/GitHub**: la richiesta del contenitore ZIP prevale sui nomi `project.yml` e `build.yml`; il file workflow obbligatorio viene normalizzato in `.github/workflows/build.yml`, che è il percorso riconosciuto da GitHub Actions.
+- **Verifica reale dei file**: il parser controlla non solo i nomi, ma anche che i file richiesti abbiano contenuto non vuoto. Una sorgente Swift vuota, un workflow nella root o un manifesto incompleto non produce un allegato: il sistema prova le continuazioni disponibili e poi mostra un errore esplicito.
+- **Passaggi compatibili con quote FREE**: ogni richiesta di generazione usa 2.048 token per passaggio e fino a cinque continuazioni per ZIP (una sola con Classic Zero-Key, per evitare richieste anonime ripetute). Per la generazione file il titolo chat viene creato localmente, evitando un secondo round-trip al provider.
+- **Versione app**: `MARKETING_VERSION` 1.4.6, `CURRENT_PROJECT_VERSION` 19.
+
+## v13.5 — Discovery reale dei modelli e generazione ZIP robusta
+
+- **Picker basato solo su modelli live**: la schermata iniziale non carica più le 436 voci statiche come se fossero eseguibili. Il selettore mostra esclusivamente gli ID restituiti dall'endpoint configurato; il catalogo locale resta disponibile solo per associare metadati alle voci remote.
+- **Classic corretto**: ogni richiesta verso `text.pollinations.ai/openai` usa `openai-fast`, anche quando in memoria esiste un vecchio ID Claude/Gemini. La UI sincronizza il selettore sul modello effettivamente pubblicato e non presenta modelli non disponibili.
+- **Pollinations Gen opzionale**: aggiunto il preset `https://gen.pollinations.ai/v1`, con discovery live e autenticazione Bearer tramite Secret API key. Non è Zero-Key e non dichiara gratuiti i modelli che l'account non include.
+- **OpenRouter FREE reale**: il preset `OpenRouter (:free)` filtra gli ID a suffisso `:free` e aggiunge l'alias ufficiale `openrouter/free` per il routing automatico verso modelli gratuiti; la chiave OpenRouter è comunque necessaria e si applicano i limiti del provider.
+- **FreeLLMAPI solo modelli ready**: la discovery interroga `/v1/models?available=true`, invece del catalogo completo che può includere modelli non eseguibili in quel momento.
+- **Cambio provider immediato**: selezionare un preset svuota i modelli del provider precedente e avvia subito la sincronizzazione. La chat non invia prompt mentre la prima sincronizzazione è ancora in corso; se l'endpoint non è raggiungibile non presenta la lista precedente come valida.
+- **Modelli inferiti senza prezzo inventato**: le voci non presenti nel catalogo metadata mostrano il provider/endpoint live e non vengono descritte impropriamente come `$0`.
+- **ZIP da prompt più resistente**: il riconoscimento del contenitore ZIP precede le estensioni dei file interni (`project.yml`, `build.yml`), e le risposte brevi/non wrapped dei modelli FREE possono essere recuperate quando contengono un manifesto file valido. Le continuazioni sono limitate a passaggi da 2.048 token per compatibilità con quote output ridotte.
+- **Versione app**: `MARKETING_VERSION` 1.4.5, `CURRENT_PROJECT_VERSION` 18 (storico v13.5, sostituito dalla v13.6).
+
+**Configurazione consigliata per provare modelli FREE reali**: usare un endpoint che li esponga davvero. FreeLLMAPI deve avere almeno un provider/una chiave FREE configurati, essere raggiungibile dall'iPhone tramite IP LAN e ricevere la sua chiave unificata; Pollinations Gen richiede la propria Secret API key. Classic Zero-Key resta disponibile ma offre solo `openai-fast` all'accesso anonimo.
+
 ## v13.4 — Generazione automatica di file in chat, senza passare dal pulsante +
 
 - **Flusso chat standard, senza pulsante +**: la richiesta viene rilevata direttamente in `sendMessage()` / `triggerAssistantReply()`. Frasi naturali come “mi fai un PDF”, “voglio una tabella Excel”, “trasforma questo in Word”, “crea un'app iOS in ZIP” e “genera un'immagine PNG” attivano la generazione dall'invio normale della chat. Il vecchio foglio separato di generazione file e la relativa voce nel menu `+` sono stati rimossi: la creazione parte dal prompt come nelle app chat AI moderne.
@@ -113,7 +138,7 @@ Classic Zero-Key non è un aggregatore per tutti i 436 modelli. La lista remota 
 - **Formati testuali e documentali**: TXT, Markdown, PDF, DOCX, XLSX, PPTX, CSV, JSON, HTML, CSS, JavaScript, Python, Swift, XML, SVG, RTF, EPUB, Mermaid e numerose estensioni sorgente/configurazione personalizzate.
 - **ZIP multi-file da prompt**: una richiesta di progetto/repository/app può produrre un archivio reale con cartelle, file, README e manifesto `=== FILE: percorso/nome.ext ===`.
 - **Formati binari**: PNG/JPEG, audio, video, archivi compressi, font e altri formati binari possono essere salvati solo quando il modello restituisce Base64 valido dei byte effettivi. LiquidGPT decodifica il contenuto, verifica che il Base64 sia valido e applica un limite locale di 16 MB; non rinomina mai testo in un falso file binario.
-- **Budget token automatico**: per evitare che il valore predefinito della chat (2.048 token) tronchi documenti e progetti, l'app porta automaticamente la risposta a un minimo di 8.192 token, o 16.384 per ZIP e payload binari, rispettando valori utente superiori.
+- **Budget token automatico (storico v13.4)**: la prima implementazione usava budget elevati in una singola richiesta; da v13.5/v13.6 sono stati sostituiti da passaggi più piccoli con continuazioni per provider FREE.
 - **Test automatici in CI**: la workflow GitHub esegue test sul rilevamento dei prompt, sui formati, sul protocollo UTF-8/Base64 e sul parsing del payload prima della compilazione iOS; i test sono inclusi nella repo in `Tests/`.
 - **Nessun secondo round-trip**: la generazione avviene nella risposta della stessa richiesta al modello selezionato. Nessuna chiamata extra viene fatta per convertire il contenuto.
 - **Gestione degli errori**: se il modello non rispetta il contratto, non restituisce Base64 valido o l'esportazione fallisce, l'app mostra un errore e non crea un allegato fittizio.
@@ -129,3 +154,16 @@ Classic Zero-Key non è un aggregatore per tutti i 436 modelli. La lista remota 
 - **GitHub Actions**: il workflow continua a produrre l'IPA non firmato e ora pubblica anche l'artifact `LiquidGPT-iOS-Project-Source`, uno ZIP sorgente completo con `project.yml` e `.github/workflows/build.yml`.
 
 **Limite sugli ZIP in ingresso**: il file ZIP viene allegato e conservato integralmente, ma l'endpoint AI OpenAI-compatible attuale riceve testo e immagini; non carica automaticamente i file interni dell'archivio nel prompt. Per analizzarne i contenuti occorre estrarre e allegare i singoli file oppure aggiungere un servizio di estrazione/parsing ZIP.
+
+
+## v13.5 — Generazione file robusta per modelli FREE
+
+- **Output a passaggi**: le richieste automatiche di file non chiedono più 8K–16K token in un unico output. Ogni passaggio usa un budget conservativo di 2.048 token, più compatibile con i limiti di molti endpoint FREE.
+- **Continuazione automatica**: se il modello interrompe il payload prima del marcatore finale, LiquidGPT riprende dalla fine dell'output precedente senza duplicare i file già generati. Per gli ZIP sono previsti fino a cinque passaggi complessivi di recupero; per gli altri file fino a due. Classic Zero-Key è limitata a un solo recupero per non peggiorare i rate-limit anonimi.
+- **Correzione del protocollo**: se il provider ignora i marcatori, l'app richiede una nuova risposta nel formato macchina invece di mostrare un falso file o interrompere immediatamente.
+- **Modelli realmente instradati**: è esplicitato nella risposta quando Classic Zero-Key ha eseguito `openai-fast` al posto del modello selezionato. Il catalogo di modelli non è un gateway autonomo: per usare un modello FREE specifico tramite FreeLLMAPI occorrono il router avviato, provider/quote configurati, URL LAN raggiungibile dall'iPhone e chiave unificata. Il pulsante preset ora lo evidenzia.
+- **Discovery dei modelli realmente disponibili**: dopo una risposta valida dell'endpoint, il selettore mostra gli ID effettivamente pubblicati dal provider invece di lasciare selezionabili tutte le voci del catalogo statico. Per FreeLLMAPI viene interrogato `/v1/models?available=true`, così non compaiono i modelli presenti nel catalogo ma senza una chiave/provider pronto.
+- **Precedenza ZIP corretta**: quando il prompt chiede un archivio/progetto, l'estensione dei file interni (ad esempio `build.yml` o `project.yml`) non viene più scambiata per l'estensione del file finale. Il contenitore ZIP ha la precedenza; una richiesta isolata di `project.yml` resta invece un file YAML.
+- **Test CI**: aggiunti controlli sul budget per passaggio, numero di continuazioni, istruzioni di recupero e rilevamento della richiesta ZIP con più estensioni interne.
+
+**Limiti reali**: i tentativi multipli richiedono chiamate aggiuntive e dipendono dai rate-limit e dalla finestra di contesto del provider. Non possono creare un modello o un endpoint che non è accessibile con la configurazione inserita.

@@ -5,6 +5,7 @@ enum LLMServiceError: LocalizedError {
     case httpError(statusCode: Int, message: String)
     case unreachableLocalhost
     case unsupportedClassicVision
+    case noAvailableModels
     case emptyResponse
     case cancelled
 
@@ -16,6 +17,8 @@ enum LLMServiceError: LocalizedError {
             return "Impossibile raggiungere localhost:3001. Su iPhone fisico 'localhost' punta al telefono stesso: inserisci l'IP Wi-Fi del computer che ospita FreeLLMAPI (es. http://192.168.1.x:3001/v1) oppure seleziona un endpoint cloud nelle Impostazioni."
         case .unsupportedClassicVision:
             return "La Classic API Zero-Key attualmente espone un modello solo testo. Per inviare immagini, configura un provider multimodale con la relativa API key."
+        case .noAvailableModels:
+            return "L'endpoint è raggiungibile, ma non ha restituito modelli utilizzabili. Verifica URL, API key, permessi dell'account e configurazione dei provider; per FreeLLMAPI controlla che almeno un provider sia pronto nella catena di fallback. Poi aggiorna l'elenco."
         case .httpError(let code, let message):
             if code == 429 {
                 return "Limite temporaneo HTTP 429 raggiunto. Attendi prima di riprovare; con Classic API Zero-Key può essere necessario attendere almeno 15 secondi tra le richieste."
@@ -77,6 +80,30 @@ final class FreeLLMService {
         isClassicEndpoint(rawURL) && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    nonisolated static func isPollinationsGenEndpoint(_ rawURL: String) -> Bool {
+        URLComponents(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() == "gen.pollinations.ai"
+    }
+
+    nonisolated static func isOpenRouterEndpoint(_ rawURL: String) -> Bool {
+        URLComponents(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() == "openrouter.ai"
+    }
+
+    nonisolated static func isFreeLLMAPIEndpoint(_ rawURL: String, apiKey: String) -> Bool {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let host = URLComponents(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
+        let port = URLComponents(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines))?.port
+        return port == 3001 || key.hasPrefix("freellmapi-") || host.contains("freellmapi")
+    }
+
+    private nonisolated static func modelsURL(_ endpoint: String, onlyAvailable: Bool) -> String {
+        guard onlyAvailable, var components = URLComponents(string: endpoint) else { return endpoint }
+        var items = components.queryItems ?? []
+        items.removeAll { $0.name.lowercased() == "available" }
+        items.append(URLQueryItem(name: "available", value: "true"))
+        components.queryItems = items
+        return components.url?.absoluteString ?? endpoint
+    }
+
     private nonisolated static func classicModelsURL(from rawURL: String) -> String? {
         guard var components = URLComponents(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines)),
               isClassicEndpoint(rawURL) else {
@@ -93,12 +120,27 @@ final class FreeLLMService {
         baseURL: String,
         apiKey: String
     ) -> String {
-        // The anonymous Classic API currently advertises only openai-fast. Keep the
-        // 436-entry catalog available in the UI, but never send unsupported catalog IDs.
-        if isClassicZeroKeyEndpoint(baseURL, apiKey: apiKey) {
+        // Classic's live model list is authoritative. The public endpoint currently
+        // exposes openai-fast only, so never send a stale catalogue model ID here.
+        if isClassicEndpoint(baseURL) {
+            // The public Classic /models endpoint exposes openai-fast only. Do not
+            // forward a stale catalogue ID such as claude-haiku-4.5 to this backend.
             return "openai-fast"
         }
         return selectedModelID
+    }
+
+    private nonisolated static func liveProviderLabel(baseURL: String, isFreeLLMAPI: Bool) -> String {
+        if isClassicEndpoint(baseURL) { return "Classic API • Zero-Key" }
+        if isPollinationsGenEndpoint(baseURL) { return "Pollinations Gen • Live" }
+        if isFreeLLMAPI { return "FreeLLMAPI • Ready" }
+        if isOpenRouterEndpoint(baseURL) { return "OpenRouter • Free" }
+        let host = URLComponents(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
+        if host.contains("generativelanguage.googleapis.com") { return "Google AI Studio • Live" }
+        if host.contains("groq.com") { return "Groq • Live" }
+        if host.contains("nvidia.com") { return "NVIDIA NIM • Live" }
+        if host.contains("mistral.ai") { return "Mistral • Live" }
+        return host.isEmpty ? "Provider configurato • Live" : "\(host) • Live"
     }
 
     func makeLocalChatTitle(from userMessage: String) -> String {
@@ -182,6 +224,9 @@ final class FreeLLMService {
         let root = rootURLWithoutV1(from: rawURL)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let isClassic = Self.isClassicEndpoint(rawURL)
+        let isFreeLLMAPI = Self.isFreeLLMAPIEndpoint(rawURL, apiKey: key)
+        let isOpenRouter = Self.isOpenRouterEndpoint(rawURL)
+        let liveProvider = Self.liveProviderLabel(baseURL: rawURL, isFreeLLMAPI: isFreeLLMAPI)
 
         var uniqueEndpoints: [String] = []
         if isClassic {
@@ -189,8 +234,10 @@ final class FreeLLMService {
                 uniqueEndpoints.append(modelsURL)
             }
         } else {
-            for endpoint in ["\(base)/models", "\(root)/models"] where !uniqueEndpoints.contains(endpoint) {
-                uniqueEndpoints.append(endpoint)
+            let candidates = ["\(base)/models", "\(root)/models"]
+            for candidate in candidates {
+                let endpoint = Self.modelsURL(candidate, onlyAvailable: isFreeLLMAPI)
+                if !uniqueEndpoints.contains(endpoint) { uniqueEndpoints.append(endpoint) }
             }
         }
 
@@ -228,29 +275,42 @@ final class FreeLLMService {
                 guard (200...299).contains(http.statusCode) else {
                     let body = String(data: data, encoding: .utf8) ?? "Risposta server non valida"
                     lastError = LLMServiceError.httpError(statusCode: http.statusCode, message: body)
+                    // Authentication and permission errors are authoritative; trying
+                    // a legacy root path afterwards could hide a useful 401/403 as 404.
+                    if http.statusCode == 401 || http.statusCode == 403 {
+                        break
+                    }
                     continue
                 }
 
                 if measuredLatency == nil {
                     measuredLatency = latency
                 }
-                fetchedIds.append(contentsOf: Self.parseModelIDs(from: data))
+                let parsedIDs = Self.parseModelIDs(from: data)
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                let usableIDs = isOpenRouter
+                    ? parsedIDs.filter { $0.lowercased() == "openrouter/free" || $0.lowercased().hasSuffix(":free") }
+                    : parsedIDs
+                if isOpenRouter && !parsedIDs.isEmpty {
+                    // The model catalog may contain paid models only, while the
+                    // official openrouter/free router remains valid. Add the router
+                    // only after a successful, non-empty live catalog response.
+                    fetchedIds.append("openrouter/free")
+                    fetchedIds.append(contentsOf: usableIDs)
+                    // Prefer the canonical /v1/models response and avoid mixing it
+                    // with a possibly unrelated legacy /models endpoint.
+                    break
+                }
+                if !usableIDs.isEmpty {
+                    fetchedIds.append(contentsOf: usableIDs)
+                    // Prefer the canonical /v1/models response and avoid mixing it
+                    // with a possibly unrelated legacy /models endpoint.
+                    break
+                }
+                lastError = LLMServiceError.noAvailableModels
             } catch {
                 lastError = Self.mapNetworkError(error, endpoint: endpoint)
-            }
-        }
-
-        // Load the full local catalog off the main actor. It is a catalogue of model
-        // identifiers, not a guarantee that every configured provider serves every ID.
-        var merged = await AIModelInfo.loadFullCatalogAsync()
-        if !isClassic {
-            var seen = Set(merged.map { $0.id.lowercased() })
-            for id in fetchedIds where !id.isEmpty {
-                let lower = id.lowercased()
-                if !seen.contains(lower) {
-                    seen.insert(lower)
-                    merged.insert(AIModelInfo.infer(from: id), at: 0)
-                }
             }
         }
 
@@ -259,7 +319,56 @@ final class FreeLLMService {
         guard let latency = measuredLatency else {
             throw lastError
         }
-        return (merged, latency)
+
+        guard !fetchedIds.isEmpty else {
+            throw LLMServiceError.noAvailableModels
+        }
+
+        // The bundled 436-entry catalogue is metadata only, never proof that the
+        // configured backend can run a model. Build the picker from live endpoint IDs
+        // for every provider, including Classic. FreeLLMAPI is queried with
+        // ?available=true so models without a ready key are not offered.
+        let localCatalog = await AIModelInfo.loadFullCatalogAsync()
+        var remoteIDs = Array(NSOrderedSet(array: fetchedIds.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }))
+            .compactMap { $0 as? String }
+            .filter { !$0.isEmpty }
+        if isOpenRouter && !remoteIDs.contains(where: { $0.lowercased() == "openrouter/free" }) {
+            // Official OpenRouter router alias: it chooses a free model at request
+            // time, so include it even though it may not be a catalog entry.
+            remoteIDs.insert("openrouter/free", at: 0)
+        }
+        let localByID = Dictionary(uniqueKeysWithValues: localCatalog.map { ($0.id.lowercased(), $0) })
+        let liveModels = remoteIDs.map { id in
+            if let local = localByID[id.lowercased()] {
+                return local
+            }
+            if isOpenRouter && id.lowercased() == "openrouter/free" {
+                return AIModelInfo(
+                    id: id,
+                    name: "Free Auto",
+                    provider: "OpenRouter • Free",
+                    category: .flagship,
+                    description: "Instrada automaticamente ogni richiesta verso un modello gratuito disponibile. I limiti gratuiti e i modelli candidati sono gestiti da OpenRouter.",
+                    contextWindow: "Provider managed",
+                    supportsTools: false,
+                    isFeatured: true
+                )
+            }
+            if isClassic && id.lowercased() == "openai-fast" {
+                return AIModelInfo(
+                    id: id,
+                    name: "OpenAI Fast",
+                    provider: "Classic API • Zero-Key",
+                    category: .flagship,
+                    description: "Unico modello pubblicato dall'endpoint Classic anonimo. Solo testo; le selezioni Claude/Gemini/DeepSeek del catalogo statico non vengono eseguite da questo backend.",
+                    contextWindow: "Provider managed",
+                    supportsTools: true,
+                    isFeatured: true
+                )
+            }
+            return AIModelInfo.infer(from: id, provider: liveProvider)
+        }
+        return (liveModels, latency)
     }
 
     // MARK: - Stream Chat Completions with Automatic Retry (429) & Fallback
@@ -283,7 +392,7 @@ final class FreeLLMService {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    if isClassicZeroKey && messages.contains(where: { !$0.imageBase64List.isEmpty }) {
+                    if isClassic && messages.contains(where: { !$0.imageBase64List.isEmpty }) {
                         throw LLMServiceError.unsupportedClassicVision
                     }
 

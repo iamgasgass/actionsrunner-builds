@@ -23,8 +23,11 @@ struct RootContentView: View {
     @State private var streamingMessageId: UUID? = nil
     @State private var generationTask: Task<Void, Never>? = nil
 
-    @State private var availableModels: [AIModelInfo] = AIModelInfo.featuredFallback
+    // Only endpoint-confirmed models are shown. The bundled 436-entry catalogue
+    // is metadata for matching IDs, not a list of executable backends.
+    @State private var availableModels: [AIModelInfo] = []
     @State private var isServerReachable = false
+    @State private var hasCompletedModelSync = false
 
     // Scroll & Drawer State
     @State private var isUserScrolledUp = false
@@ -45,10 +48,20 @@ struct RootContentView: View {
     }
 
     private var activeModelDisplayName: String {
+        if !hasCompletedModelSync { return "Sincronizzo modelli…" }
         if let found = availableModels.first(where: { $0.id.lowercased() == settings.selectedModelId.lowercased() }) {
             return found.name
         }
-        return settings.selectedModelId
+        return isServerReachable ? settings.selectedModelId : "Endpoint non raggiungibile"
+    }
+
+    private var modelAvailabilityLabel: String {
+        if !hasCompletedModelSync { return "Sincronizzazione modelli…" }
+        let isClassic = FreeLLMService.isClassicEndpoint(settings.baseURL)
+        if isClassic {
+            return availableModels.isEmpty ? "Nessun modello Classic rilevato" : "\(availableModels.count) modello disponibile · Classic"
+        }
+        return availableModels.isEmpty ? "Nessun modello rilevato" : "\(availableModels.count) modelli disponibili"
     }
 
     var body: some View {
@@ -116,7 +129,6 @@ struct RootContentView: View {
             )
         }
         .task {
-            availableModels = await AIModelInfo.loadFullCatalogAsync()
             _ = await refreshModelsFromServer()
         }
         .sheet(isPresented: $showModelPicker) {
@@ -319,7 +331,7 @@ struct RootContentView: View {
                             Circle()
                                 .fill(Color.green)
                                 .frame(width: 7, height: 7)
-                            Text("\(availableModels.count) modelli nel catalogo")
+                            Text(modelAvailabilityLabel)
                                 .font(.caption.weight(.medium))
                             Image(systemName: "chevron.right")
                                 .font(.caption2)
@@ -514,8 +526,16 @@ struct RootContentView: View {
     }
 
     private func sendMessage() {
+        guard hasCompletedModelSync else {
+            fileOperationError = "Sto ancora sincronizzando i modelli dell'endpoint selezionato. Riprova tra qualche istante: in questo modo LiquidGPT non invierà il prompt a un modello rimasto memorizzato da un provider precedente."
+            return
+        }
         let rawPrompt = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !rawPrompt.isEmpty || !pendingAttachments.isEmpty else { return }
+        guard availableModels.contains(where: { $0.id.caseInsensitiveCompare(settings.selectedModelId) == .orderedSame }) else {
+            fileOperationError = "Il modello selezionato non è stato confermato dall'endpoint attivo. Apri il selettore modelli e sincronizza il provider: LiquidGPT non invierà la richiesta a un modello rimasto memorizzato da un altro servizio."
+            return
+        }
 
         var fullPromptText = rawPrompt
         var docNames: [String] = []
@@ -657,6 +677,11 @@ struct RootContentView: View {
         let historySource = thread?.sortedMessages ?? temporaryMessages
         let latestUserPrompt = historySource.last(where: { $0.role == .user })?.content ?? ""
         let automaticFileRequest = AutomaticFileGeneration.detectRequest(in: latestUserPrompt)
+        let isClassicZeroKey = FreeLLMService.isClassicZeroKeyEndpoint(settings.baseURL, apiKey: settings.apiKey)
+        let classicModelRoutingNotice: String = {
+            guard isClassicZeroKey, modelToUse.lowercased() != "openai-fast" else { return "" }
+            return "Nota sul modello: hai selezionato `\(modelToUse)`, ma Classic API Zero-Key inoltra le richieste a `openai-fast`; non sta eseguendo il provider indicato nel catalogo. Per usare davvero un modello FREE specifico, configura il gateway FreeLLMAPI raggiungibile dall'iPhone (IP LAN del computer, non localhost) e la sua chiave unificata, oppure il relativo endpoint/provider con la sua chiave.\n\n"
+        }()
         var systemPrompt = settings.composeSystemPrompt()
         if let automaticFileRequest {
             systemPrompt += "\n\n" + AutomaticFileGeneration.systemInstruction(for: automaticFileRequest)
@@ -715,9 +740,9 @@ struct RootContentView: View {
                     baseURL: settings.baseURL,
                     apiKey: settings.apiKey,
                     temperature: settings.temperature,
-                    maxTokens: automaticFileRequest.map {
-                        max(settings.maxTokens, AutomaticFileGeneration.recommendedMaxTokens(for: $0))
-                    } ?? settings.maxTokens,
+                    // Free endpoints commonly impose a lower per-response output cap.
+                    // Keep each pass bounded and finish long artifacts with continuations.
+                    maxTokens: automaticFileRequest.map { AutomaticFileGeneration.recommendedMaxTokens(for: $0) } ?? settings.maxTokens,
                     stream: settings.enableStreaming
                 ) {
                     if Task.isCancelled { break }
@@ -739,28 +764,115 @@ struct RootContentView: View {
 
                 flushBuffers(force: true)
 
-                if automaticFileRequest != nil {
-                    if let payload = AutomaticFileGeneration.parsePayload(from: rawFileResponse) {
+                if let fileRequest = automaticFileRequest {
+                    var parsedPayload = AutomaticFileGeneration.parsePayload(from: rawFileResponse, expectedRequest: fileRequest)
+
+                    // Recovery for free-model output caps and providers that occasionally
+                    // ignore the machine-readable envelope. The previous assistant output
+                    // is fed back as context; continuations are appended without repeating
+                    // bytes already received. Classic Zero-Key gets at most one recovery
+                    // call to avoid hammering its anonymous IP rate limit.
+                    let configuredRecoveryAttempts = AutomaticFileGeneration.recoveryAttempts(for: fileRequest)
+                    let recoveryLimit = isClassicZeroKey
+                        ? min(1, configuredRecoveryAttempts)
+                        : configuredRecoveryAttempts
+
+                    if parsedPayload == nil, recoveryLimit > 0 {
+                        for attempt in 1...recoveryLimit {
+                            if Task.isCancelled { break }
+                            assistantMsg.content = attempt == 1
+                                ? "Sto completando il file richiesto…"
+                                : "Sto completando il file (passaggio \(attempt + 1))…"
+
+                            var recoveryMessages = requestMessages
+                            if !rawFileResponse.isEmpty {
+                                recoveryMessages.append(
+                                    LLMRequestMessage(role: "assistant", text: rawFileResponse, imageBase64List: [])
+                                )
+                            }
+                            recoveryMessages.append(
+                                LLMRequestMessage(
+                                    role: "user",
+                                    text: AutomaticFileGeneration.recoveryInstruction(
+                                        for: fileRequest,
+                                        previousResponse: rawFileResponse,
+                                        attempt: attempt
+                                    ),
+                                    imageBase64List: []
+                                )
+                            )
+
+                            var recoveryResponse = ""
+                            do {
+                                for try await recoveryDelta in FreeLLMService.shared.streamCompletion(
+                                    messages: recoveryMessages,
+                                    modelId: modelToUse,
+                                    baseURL: settings.baseURL,
+                                    apiKey: settings.apiKey,
+                                    temperature: min(settings.temperature, 0.35),
+                                    maxTokens: AutomaticFileGeneration.recommendedMaxTokens(for: fileRequest),
+                                    stream: settings.enableStreaming
+                                ) {
+                                    if Task.isCancelled { break }
+                                    switch recoveryDelta {
+                                    case .content(let chunk):
+                                        recoveryResponse += chunk
+                                    case .reasoning(let thought):
+                                        pendingReasoning += thought
+                                    case .finished:
+                                        break
+                                    }
+                                }
+                            } catch {
+                                // Keep the first response and report a useful error only
+                                // after all bounded recovery attempts have been exhausted.
+                                if recoveryResponse.isEmpty { break }
+                            }
+
+                            guard !recoveryResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                                break
+                            }
+
+                            if recoveryResponse.contains(AutomaticFileGeneration.startMarker) {
+                                // A provider may regenerate a complete envelope instead of
+                                // continuing. Prefer that self-contained response.
+                                rawFileResponse = recoveryResponse
+                            } else if rawFileResponse.contains(AutomaticFileGeneration.startMarker) {
+                                rawFileResponse += recoveryResponse
+                            } else {
+                                // No protocol envelope in the first attempt: replace it with
+                                // the explicit corrected response, not prose plus a payload.
+                                rawFileResponse = recoveryResponse
+                            }
+
+                            parsedPayload = AutomaticFileGeneration.parsePayload(from: rawFileResponse, expectedRequest: fileRequest)
+                            if parsedPayload != nil { break }
+                        }
+                    }
+                    flushBuffers(force: true)
+
+                    if let payload = parsedPayload {
                         do {
                             let generatedURL = try UniversalFileExporter.exportAutomatically(payload)
                             let attachment = try ChatFileStore.persist(sourceURL: generatedURL)
                             assistantMsg.fileAttachments = [attachment]
-                            assistantMsg.content = payload.assistantText.isEmpty
+                            let successText = payload.assistantText.isEmpty
                                 ? "Ho creato **\(attachment.fileName)**. Puoi salvarlo o condividerlo dall'allegato qui sotto."
                                 : payload.assistantText
+                            assistantMsg.content = classicModelRoutingNotice + successText
                         } catch {
                             let visibleText = payload.assistantText
                             let failure = "Non sono riuscito a creare l'allegato \(payload.fileName): \(error.localizedDescription)"
-                            assistantMsg.content = visibleText.isEmpty ? failure : "\(visibleText)\n\n\(failure)"
+                            assistantMsg.content = classicModelRoutingNotice + (visibleText.isEmpty ? failure : "\(visibleText)\n\n\(failure)")
                             assistantMsg.isError = true
                         }
                     } else {
-                        // Do not show incomplete protocol markup to the user. If the
-                        // model failed to follow the file contract, retain its prose
-                        // and explain that no downloadable file was produced.
                         let visibleText = AutomaticFileGeneration.visibleAssistantText(from: rawFileResponse)
-                        let failure = "Il modello non ha restituito un file completo nel formato richiesto. Riprova specificando il formato e il contenuto desiderato."
-                        assistantMsg.content = visibleText.isEmpty ? failure : "\(visibleText)\n\n\(failure)"
+                        let providerHint = isClassicZeroKey
+                            ? " Classic Zero-Key usa openai-fast e non esegue il modello FREE selezionato nel catalogo."
+                            : " Il provider potrebbe aver interrotto l'output per il proprio limite di token o non aver rispettato il formato richiesto."
+                        let failure = "Non sono riuscito a completare il file dopo i tentativi di continuazione.\(providerHint) Riprova con un progetto più compatto oppure configura un endpoint FREE che supporti il modello selezionato."
+                        assistantMsg.content = classicModelRoutingNotice + (visibleText.isEmpty ? failure : "\(visibleText)\n\n\(failure)")
                         assistantMsg.isError = true
                     }
                 }
@@ -768,13 +880,13 @@ struct RootContentView: View {
                 isStreaming = false
                 streamingMessageId = nil
                 isServerReachable = true
-                HapticManager.shared.notify(.success, enabled: settings.hapticsEnabled)
+                HapticManager.shared.notify(assistantMsg.isError ? .error : .success, enabled: settings.hapticsEnabled)
                 try? modelContext.save()
 
                 if isFirstTurn, settings.autoGenerateTitles, let thread, !assistantMsg.content.isEmpty {
-                    if FreeLLMService.isClassicZeroKeyEndpoint(settings.baseURL, apiKey: settings.apiKey) {
-                        // Classic anonymous access is IP-rate-limited: do not make a
-                        // second generation request just to create the conversation title.
+                    if FreeLLMService.isClassicZeroKeyEndpoint(settings.baseURL, apiKey: settings.apiKey) || automaticFileRequest != nil {
+                        // Avoid a second provider call after file generation. FREE tiers
+                        // can have tight request limits; derive the chat title locally.
                         thread.title = FreeLLMService.shared.makeLocalChatTitle(from: firstUserPrompt)
                         try? modelContext.save()
                     } else if let smartTitle = await FreeLLMService.shared.generateChatTitle(
@@ -841,14 +953,47 @@ struct RootContentView: View {
 
     @discardableResult
     private func refreshModelsFromServer() async -> (count: Int, latencyMs: Int, error: String?) {
+        hasCompletedModelSync = false
+        isServerReachable = false
+        availableModels = []
         do {
             let result = try await FreeLLMService.shared.fetchModels(baseURL: settings.baseURL, apiKey: settings.apiKey)
             availableModels = result.models
             isServerReachable = true
+            hasCompletedModelSync = true
+
+            // Reconcile saved model IDs against the live provider pool. Old catalogue
+            // entries often used short aliases (e.g. claude-haiku-4.5) while current
+            // APIs publish canonical IDs (e.g. anthropic/claude-haiku-4.5).
+            let savedID = settings.selectedModelId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !result.models.contains(where: { $0.id.caseInsensitiveCompare(savedID) == .orderedSame }) {
+                let savedTail = savedID.split(separator: "/").last.map(String.init)?.lowercased() ?? savedID.lowercased()
+                let canonicalMatch = result.models.first { model in
+                    let liveTail = model.id.split(separator: "/").last.map(String.init)?.lowercased() ?? model.id.lowercased()
+                    return liveTail == savedTail
+                }
+                if let canonicalMatch {
+                    settings.selectedModelId = canonicalMatch.id
+                } else if FreeLLMService.isClassicZeroKeyEndpoint(settings.baseURL, apiKey: settings.apiKey),
+                          let classicModel = result.models.first {
+                    settings.selectedModelId = classicModel.id
+                } else if FreeLLMService.isFreeLLMAPIEndpoint(settings.baseURL, apiKey: settings.apiKey) {
+                    let preferred = result.models.first(where: { $0.id.lowercased() == "auto" }) ?? result.models.first
+                    if let preferred {
+                        settings.selectedModelId = preferred.id
+                    }
+                } else if let firstAvailable = result.models.first {
+                    settings.selectedModelId = firstAvailable.id
+                }
+            }
             return (result.models.count, result.latencyMs, nil)
         } catch {
+            // Never keep showing a stale 436-entry list when the selected endpoint
+            // cannot confirm which models are actually callable.
+            availableModels = []
             isServerReachable = false
-            return (availableModels.count, 0, error.localizedDescription)
+            hasCompletedModelSync = true
+            return (0, 0, error.localizedDescription)
         }
     }
 }

@@ -40,12 +40,13 @@ struct SettingsView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             presetButton("Classic API (Zero-Key)", url: AppSettings.defaultRouterEndpoint)
+                            presetButton("Pollinations Gen (API Key)", url: "https://gen.pollinations.ai/v1")
                             presetButton("OpenRouter (:free)", url: "https://openrouter.ai/api/v1")
                             presetButton("Google AI Studio", url: "https://generativelanguage.googleapis.com/v1beta/openai")
                             presetButton("Groq", url: "https://api.groq.com/openai/v1")
                             presetButton("NVIDIA NIM", url: "https://integrate.api.nvidia.com/v1")
                             presetButton("Mistral", url: "https://api.mistral.ai/v1")
-                            presetButton("FreeLLMAPI (:3001)", url: "http://localhost:3001/v1")
+                            presetButton("FreeLLMAPI (IP LAN)", url: "http://localhost:3001/v1")
                         }
                     }
 
@@ -55,9 +56,13 @@ struct SettingsView: View {
                         .font(.subheadline.monospaced())
 
                     if FreeLLMService.isClassicZeroKeyEndpoint(settings.baseURL, apiKey: settings.apiKey) {
-                        Text("Classic Zero-Key è senza chiave e usa openai-fast (solo testo). Il catalogo di 436 voci resta consultabile, ma non trasforma Classic API in un gateway per tutti i provider; per usare modelli diversi o inviare immagini configura l'endpoint e la chiave del provider.")
+                        Text("Classic Zero-Key è senza chiave, ma il suo elenco live espone un solo modello: openai-fast (solo testo). Le altre 435 voci del vecchio catalogo non sono disponibili su questo endpoint. Per usare davvero Claude, Gemini, DeepSeek o altri modelli FREE devi configurare un gateway/provider che li esponga: FreeLLMAPI richiede provider e chiavi attivi nella dashboard, IP LAN del computer e chiave unificata.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    } else if FreeLLMService.isPollinationsGenEndpoint(settings.baseURL) && settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Pollinations Gen richiede una Secret API key. Inseriscila qui, poi premi Testa Connessione & Aggiorna Modelli. Il catalogo live non implica che tutti i modelli siano gratuiti.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
                     }
 
                     Button {
@@ -72,9 +77,9 @@ struct SettingsView: View {
                             } else {
                                 isServerReachable = true
                                 if FreeLLMService.isClassicZeroKeyEndpoint(settings.baseURL, apiKey: settings.apiKey) {
-                                    connectionBanner = (true, "Classic API raggiungibile (\(result.latencyMs) ms). Backend Zero-Key: openai-fast; catalogo locale: \(result.count) voci.")
+                                    connectionBanner = (true, "Classic API raggiungibile (\(result.latencyMs) ms). Modelli realmente disponibili: \(result.count) — openai-fast.")
                                 } else {
-                                    connectionBanner = (true, "Connesso! \(result.count) modelli nel catalogo (\(result.latencyMs) ms)")
+                                    connectionBanner = (true, "Connesso! \(result.count) modelli pubblicati dal provider (\(result.latencyMs) ms)")
                                 }
                                 HapticManager.shared.notify(.success, enabled: settings.hapticsEnabled)
                             }
@@ -111,9 +116,11 @@ struct SettingsView: View {
 
                     if showSetupGuide {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("• Classic API (Zero-Key): usa https://text.pollinations.ai/openai direttamente da iPhone, senza Mac e senza API key. Il catalogo Classic attualmente espone openai-fast; la scelta di una delle 436 voci del catalogo non cambia il backend anonimo.")
-                            Text("• Provider con chiave personale: scegli OpenRouter, Google AI Studio, Groq, NVIDIA NIM o Mistral e inserisci la chiave rilasciata dal relativo servizio.")
-                            Text("• FreeLLMAPI locale: avvia il router sul computer e usa http://IP-DEL-COMPUTER:3001/v1 (non localhost su iPhone), insieme alla relativa chiave.")
+                            Text("• Classic API (Zero-Key): usa https://text.pollinations.ai/openai direttamente da iPhone, senza Mac e senza API key. L'endpoint anonimo espone attualmente solo openai-fast; Claude/Gemini/DeepSeek non vengono eseguiti da questa modalità.")
+                            Text("• Pollinations Gen: endpoint moderno https://gen.pollinations.ai/v1, con catalogo live aggiornato e compatibilità OpenAI. Inserisci una Secret API key di Pollinations; non equivale alla modalità Classic Zero-Key e non tutti i modelli sono gratuiti.")
+                            Text("• OpenRouter (:free): il selettore mostra le varianti con suffisso :free e aggiunge Free Auto (openrouter/free), che sceglie un modello gratuito disponibile. Inserisci una API key OpenRouter; i free tier hanno limiti e disponibilità variabili.")
+                            Text("• Provider con chiave personale: scegli Google AI Studio, Groq, NVIDIA NIM o Mistral e inserisci la chiave rilasciata dal relativo servizio.")
+                            Text("• FreeLLMAPI: il router deve essere avviato su un computer e avere provider/quote configurati. Su iPhone fisico sostituisci localhost con l'IP LAN del computer (es. http://192.168.1.10:3001/v1) e inserisci la chiave unificata FreeLLMAPI. Selezionare un nome FREE dal catalogo non attiva da solo un backend remoto.")
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -257,7 +264,31 @@ struct SettingsView: View {
     private func presetButton(_ label: String, url: String) -> some View {
         Button(label) {
             settings.baseURL = url
+            if FreeLLMService.isClassicEndpoint(url) {
+                // A credential for another service must not accidentally turn the
+                // explicitly selected Classic preset into a keyed request.
+                settings.apiKey = ""
+            }
+            isTestingConnection = true
+            connectionBanner = nil
             HapticManager.shared.selection(enabled: settings.hapticsEnabled)
+            Task {
+                let result = await onRefreshModels()
+                isTestingConnection = false
+                if let error = result.error {
+                    isServerReachable = false
+                    connectionBanner = (false, error)
+                    HapticManager.shared.notify(.error, enabled: settings.hapticsEnabled)
+                } else {
+                    isServerReachable = true
+                    if FreeLLMService.isClassicEndpoint(url) {
+                        connectionBanner = (true, "Classic API raggiungibile (\(result.latencyMs) ms). Modello live: openai-fast.")
+                    } else {
+                        connectionBanner = (true, "Preset sincronizzato: \(result.count) modelli live (\(result.latencyMs) ms). Verifica piano e costi del provider.")
+                    }
+                    HapticManager.shared.notify(.success, enabled: settings.hapticsEnabled)
+                }
+            }
         }
         .font(.caption.weight(.medium))
         .padding(.horizontal, 10)

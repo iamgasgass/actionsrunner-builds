@@ -22,8 +22,8 @@ struct ModelPickerSheetView: View {
         }
     }
 
-    private var usesClassicZeroKey: Bool {
-        FreeLLMService.isClassicZeroKeyEndpoint(settings.baseURL, apiKey: settings.apiKey)
+    private var usesClassicEndpoint: Bool {
+        FreeLLMService.isClassicEndpoint(settings.baseURL)
     }
 
     private var isUnfiltered: Bool {
@@ -53,15 +53,23 @@ struct ModelPickerSheetView: View {
                         Image(systemName: "checkmark.seal.fill")
                             .foregroundStyle(.green)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("\(models.count) modelli nel catalogo locale")
+                            Text("\(models.count) modelli realmente disponibili")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            if usesClassicZeroKey {
-                                Text("Classic Zero-Key: openai-fast (solo testo), per tutte le selezioni")
+                            if usesClassicEndpoint {
+                                Text("Questo endpoint Classic espone attualmente solo openai-fast. Le altre 435 voci del vecchio catalogo non sono disponibili su questo endpoint.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else if FreeLLMService.isPollinationsGenEndpoint(settings.baseURL) {
+                                Text("Catalogo Pollinations Gen live. La Secret API key e i permessi del tuo account determinano quali modelli puoi effettivamente usare.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else if FreeLLMService.isOpenRouterEndpoint(settings.baseURL) {
+                                Text("Mostra le varianti :free e l'alias Free Auto. Serve una API key OpenRouter; i modelli FREE sono soggetti a limiti e disponibilità del provider.")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             } else {
-                                Text("Il provider configurato determina quali ID modello sono supportati")
+                                Text("Elenco sincronizzato con il provider configurato; i modelli non pubblicati dall'endpoint non vengono mostrati.")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -130,40 +138,51 @@ struct ModelPickerSheetView: View {
                         .padding(.horizontal)
                     }
 
-                    // Custom Model ID Quick Input
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("ID Modello Personalizzato")
-                            .font(.caption.weight(.semibold))
+                    // Custom Model IDs are not meaningful for Classic Zero-Key because
+                    // that endpoint maps every request to openai-fast.
+                    if usesClassicEndpoint {
+                        Text("Per usare Claude, Gemini o altri modelli FREE devi configurare un endpoint che li esponga davvero (per esempio FreeLLMAPI con provider e chiave attivi).")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
+                            .padding(.horizontal)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("ID Modello Personalizzato (non verificato dal provider)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text("Usa questa opzione solo se il tuo endpoint supporta un ID non incluso nella sua lista live.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
 
-                        HStack(spacing: 8) {
-                            TextField("es. gemini-3.8-flash, glm-5.3:free, gpt-5.6-luna...", text: $customModelInput)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .font(.subheadline.monospaced())
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .liquidGlass(cornerRadius: 14)
+                            HStack(spacing: 8) {
+                                TextField("ID modello pubblicato dal tuo provider", text: $customModelInput)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .font(.subheadline.monospaced())
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .liquidGlass(cornerRadius: 14)
 
-                            Button("Usa") {
-                                let clean = customModelInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !clean.isEmpty else { return }
-                                if !models.contains(where: { $0.id.lowercased() == clean.lowercased() }) {
-                                    models.insert(AIModelInfo.infer(from: clean), at: 0)
+                                Button("Usa") {
+                                    let clean = customModelInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !clean.isEmpty else { return }
+                                    if !models.contains(where: { $0.id.lowercased() == clean.lowercased() }) {
+                                        models.insert(AIModelInfo.infer(from: clean), at: 0)
+                                    }
+                                    selectedModelId = clean
+                                    HapticManager.shared.selection(enabled: settings.hapticsEnabled)
+                                    dismiss()
                                 }
-                                selectedModelId = clean
-                                HapticManager.shared.selection(enabled: settings.hapticsEnabled)
-                                dismiss()
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .disabled(customModelInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             }
-                            .font(.subheadline.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .disabled(customModelInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
+                        .padding(.horizontal)
                     }
-                    .padding(.horizontal)
 
                     // Recently Used Models Quick Section
                     if isUnfiltered && recentModels.count > 1 {
@@ -196,7 +215,30 @@ struct ModelPickerSheetView: View {
                         }
                     }
 
-                    if filteredModels.isEmpty {
+                    if models.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "server.rack")
+                                .font(.system(size: 28))
+                                .foregroundStyle(.secondary)
+                            Text("Nessun modello disponibile")
+                                .font(.headline)
+                            Text("Verifica URL, API key e configurazione del provider nelle Impostazioni, poi aggiorna l'elenco.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            Button("Riprova sincronizzazione") {
+                                Task {
+                                    isRefreshing = true
+                                    await onRefreshModels()
+                                    isRefreshing = false
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 40)
+                    } else if filteredModels.isEmpty {
                         VStack(spacing: 8) {
                             Text("Nessun modello corrisponde ai filtri")
                                 .font(.subheadline)
@@ -273,18 +315,18 @@ struct ModelPickerSheetView: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
 
-                        badge(usesClassicZeroKey ? "openai-fast" : "CATALOGO", tint: usesClassicZeroKey ? .purple : .green)
+                        badge(usesClassicEndpoint ? "CLASSIC" : "LIVE", tint: usesClassicEndpoint ? .purple : .green)
 
-                        if !usesClassicZeroKey && model.supportsTools {
+                        if !usesClassicEndpoint && model.supportsTools {
                             badge("Tools", tint: .orange)
                         }
-                        if !usesClassicZeroKey && model.supportsReasoning {
+                        if !usesClassicEndpoint && model.supportsReasoning {
                             badge("Reasoning", tint: .purple)
                         }
-                        if !usesClassicZeroKey && model.supportsVision {
+                        if !usesClassicEndpoint && model.supportsVision {
                             badge("Vision", tint: .blue)
                         }
-                        if !usesClassicZeroKey && model.supportsAudio {
+                        if !usesClassicEndpoint && model.supportsAudio {
                             badge("Audio", tint: .pink)
                         }
                     }

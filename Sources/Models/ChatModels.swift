@@ -313,7 +313,7 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
         return decoded
     }
 
-    static func infer(from id: String) -> AIModelInfo {
+    static func infer(from id: String, provider: String = "Provider configurato • Live") -> AIModelInfo {
         let lower = id.lowercased()
         let isReasoning = lower.contains("r1") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4") || lower.contains("think") || lower.contains("qwq") || lower.contains("reason") || lower.contains("reflection")
         let isVision = lower.contains("4o") || lower.contains("4.1") || lower.contains("vision") || lower.contains("gemini") || lower.contains("gemma-3") || lower.contains("gemma-4") || lower.contains("vl") || lower.contains("ocr") || lower.contains("moondream") || lower.contains("omni")
@@ -338,9 +338,9 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
         return AIModelInfo(
             id: id,
             name: displayName,
-            provider: "FreeLLMAPI • Live",
+            provider: provider,
             category: category,
-            description: "Modello sincronizzato dal router FreeLLMAPI ($0).",
+            description: "Modello pubblicato dal provider configurato. Costi, limiti e disponibilità dipendono dall'account e dal servizio remoto.",
             contextWindow: "131K",
             supportsVision: isVision,
             supportsReasoning: isReasoning,
