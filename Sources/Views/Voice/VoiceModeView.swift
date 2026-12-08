@@ -295,9 +295,9 @@ struct VoiceModeView: View {
                 if !Task.isCancelled {
                     assistantReply = error.localizedDescription
                     phase = .listening
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                        startListeningCycle()
-                    }
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled, phase == .listening else { return }
+                    startListeningCycle()
                 }
             }
         }

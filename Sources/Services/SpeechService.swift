@@ -18,6 +18,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     private var audioEngine = AVAudioEngine()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+    private var silenceTimer: Timer?
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "it-IT")) ?? SFSpeechRecognizer()
     private let synthesizer = AVSpeechSynthesizer()
     private var onSpeechFinished: (@MainActor () -> Void)?
@@ -73,16 +74,14 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
             isRecording = true
             transcribedText = ""
 
-            var silenceTimer: Timer?
-
             recognitionTask = speechRecognizer?.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if let result {
                         self.transcribedText = result.bestTranscription.formattedString
-                        silenceTimer?.invalidate()
+                        self.silenceTimer?.invalidate()
                         if let onFinalSilence, !self.transcribedText.isEmpty {
-                            silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.65, repeats: false) { _ in
+                            self.silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.65, repeats: false) { _ in
                                 Task { @MainActor in
                                     onFinalSilence()
                                 }
@@ -90,7 +89,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
                         }
                     }
                     if error != nil || (result?.isFinal == true) {
-                        silenceTimer?.invalidate()
+                        self.silenceTimer?.invalidate()
                     }
                 }
             }
@@ -100,6 +99,8 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func stopRecording() {
+        silenceTimer?.invalidate()
+        silenceTimer = nil
         if audioEngine.isRunning {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
