@@ -1,0 +1,688 @@
+import SwiftUI
+import SwiftData
+
+struct CanvasPayload: Identifiable {
+    let id = UUID()
+    let language: String
+    let code: String
+}
+
+struct RootContentView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \ChatThread.updatedAt, order: .reverse) private var threads: [ChatThread]
+
+    let settings: AppSettings
+
+    @State private var selectedThread: ChatThread? = nil
+    @State private var isTemporaryChat = false
+    @State private var temporaryMessages: [ChatMessage] = []
+
+    @State private var inputText = ""
+    @State private var pendingAttachments: [PendingAttachment] = []
+    @State private var isStreaming = false
+    @State private var streamingMessageId: UUID? = nil
+    @State private var generationTask: Task<Void, Never>? = nil
+
+    @State private var availableModels: [AIModelInfo] = AIModelInfo.curatedCatalog
+    @State private var isServerReachable = false
+
+    // Drawer & Modal Sheets
+    @State private var isDrawerOpen = false
+    @State private var dragOffset: CGFloat = 0
+    @State private var showModelPicker = false
+    @State private var showSettings = false
+    @State private var showVoiceMode = false
+    @State private var activeCanvas: CanvasPayload? = nil
+    @State private var showScrollToBottom = false
+
+    private var activeMessages: [ChatMessage] {
+        if isTemporaryChat {
+            return temporaryMessages
+        }
+        return selectedThread?.sortedMessages ?? []
+    }
+
+    private var activeModelDisplayName: String {
+        if let found = availableModels.first(where: { $0.id.lowercased() == settings.selectedModelId.lowercased() }) {
+            return found.name
+        }
+        return settings.selectedModelId
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let drawerWidth = min(315, geo.size.width * 0.82)
+
+            ZStack(alignment: .leading) {
+                // Main Chat Stage
+                mainChatStage
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .offset(x: isDrawerOpen ? drawerWidth + dragOffset : max(0, dragOffset))
+                    .overlay {
+                        if isDrawerOpen {
+                            Color.black.opacity(0.28)
+                                .ignoresSafeArea()
+                                .offset(x: drawerWidth + dragOffset)
+                                .onTapGesture {
+                                    closeDrawer()
+                                }
+                        }
+                    }
+
+                // Side History Drawer
+                ChatHistoryDrawerView(
+                    threads: threads,
+                    selectedThread: $selectedThread,
+                    isTemporaryChat: $isTemporaryChat,
+                    isServerReachable: isServerReachable,
+                    settings: settings,
+                    onNewChat: startNewChat,
+                    onDeleteThread: deleteThread,
+                    onOpenSettings: {
+                        closeDrawer()
+                        showSettings = true
+                    },
+                    onCloseDrawer: closeDrawer
+                )
+                .frame(width: drawerWidth)
+                .offset(x: isDrawerOpen ? min(0, dragOffset) : -drawerWidth + max(0, dragOffset))
+            }
+            .gesture(
+                DragGesture(minimumDistance: 22)
+                    .onChanged { value in
+                        if !isDrawerOpen && value.startLocation.x < 42 && value.translation.width > 0 {
+                            dragOffset = min(drawerWidth, value.translation.width)
+                        } else if isDrawerOpen && value.translation.width < 0 {
+                            dragOffset = max(-drawerWidth, value.translation.width)
+                        }
+                    }
+                    .onEnded { value in
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                            if !isDrawerOpen {
+                                if dragOffset > drawerWidth * 0.35 {
+                                    isDrawerOpen = true
+                                    HapticManager.shared.impact(.soft, enabled: settings.hapticsEnabled)
+                                }
+                            } else {
+                                if dragOffset < -drawerWidth * 0.3 {
+                                    isDrawerOpen = false
+                                }
+                            }
+                            dragOffset = 0
+                        }
+                    }
+            )
+        }
+        .task {
+            _ = await refreshModelsFromServer()
+        }
+        .sheet(isPresented: $showModelPicker) {
+            ModelPickerSheetView(
+                selectedModelId: Bindable(settings).selectedModelId,
+                models: $availableModels,
+                settings: settings,
+                onRefreshModels: {
+                    _ = await refreshModelsFromServer()
+                }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(
+                settings: settings,
+                threads: threads,
+                isServerReachable: $isServerReachable,
+                onRefreshModels: refreshModelsFromServer,
+                onClearAllHistory: clearAllHistory
+            )
+        }
+        .fullScreenCover(isPresented: $showVoiceMode) {
+            VoiceModeView(settings: settings) { userQuery, aiReply in
+                appendVoiceTurn(userQuery: userQuery, aiReply: aiReply)
+            }
+        }
+        .sheet(item: $activeCanvas) { payload in
+            CanvasArtifactSheet(language: payload.language, code: payload.code)
+        }
+    }
+
+    // MARK: - Main Chat Canvas
+
+    private var mainChatStage: some View {
+        ZStack {
+            AuroraGlassBackdrop(style: settings.glassBackdropStyle)
+
+            VStack(spacing: 0) {
+                // Floating Liquid Glass Top Navigation Header
+                topFloatingHeader
+
+                // Temporary Chat Banner
+                if isTemporaryChat {
+                    HStack(spacing: 6) {
+                        Image(systemName: "eye.slash.fill")
+                            .font(.caption)
+                        Text("Chat temporanea: non verrà salvata nella cronologia")
+                            .font(.caption.weight(.medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .liquidGlassCapsule(interactive: false)
+                    .padding(.top, 4)
+                }
+
+                // Message Stream or Empty State
+                if activeMessages.isEmpty {
+                    emptyChatStateView
+                } else {
+                    messagesScrollView
+                }
+
+                // Bottom Floating Liquid Glass Composer
+                ComposerBarView(
+                    inputText: $inputText,
+                    attachments: $pendingAttachments,
+                    isStreaming: isStreaming,
+                    settings: settings,
+                    onSend: sendMessage,
+                    onStop: stopGeneration,
+                    onOpenVoiceMode: {
+                        showVoiceMode = true
+                    }
+                )
+            }
+        }
+    }
+
+    // MARK: - Top Floating Liquid Glass Header
+
+    private var topFloatingHeader: some View {
+        LiquidGlassGroup(spacing: 10) {
+            HStack {
+                // Left Sidebar Drawer Button
+                Button {
+                    HapticManager.shared.impact(.light, enabled: settings.hapticsEnabled)
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        isDrawerOpen.toggle()
+                    }
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 38, height: 38)
+                        .liquidGlassCircle(interactive: true)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                // Center Model Selector Pill
+                Button {
+                    HapticManager.shared.impact(.light, enabled: settings.hapticsEnabled)
+                    showModelPicker = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(activeModelDisplayName)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 9)
+                    .liquidGlassCapsule(interactive: true)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                // Right Controls: Temporary Chat & New Chat
+                HStack(spacing: 8) {
+                    if activeMessages.isEmpty {
+                        Button {
+                            HapticManager.shared.selection(enabled: settings.hapticsEnabled)
+                            withAnimation(.spring(response: 0.3)) {
+                                isTemporaryChat.toggle()
+                                if isTemporaryChat {
+                                    selectedThread = nil
+                                    temporaryMessages.removeAll()
+                                }
+                            }
+                        } label: {
+                            Image(systemName: isTemporaryChat ? "bubble.left.fill" : "bubble.left")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(isTemporaryChat ? Color.accentColor : .primary)
+                                .frame(width: 38, height: 38)
+                                .liquidGlassCircle(interactive: true, tint: isTemporaryChat ? .accentColor : nil)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button {
+                            HapticManager.shared.impact(.light, enabled: settings.hapticsEnabled)
+                            startNewChat()
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 38, height: 38)
+                                .liquidGlassCircle(interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+    }
+
+    // MARK: - Empty Chat State (ChatGPT iOS Style)
+
+    private var emptyChatStateView: some View {
+        VStack(spacing: 24) {
+            Spacer()
+
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .frame(width: 68, height: 68)
+                        .liquidGlassCircle(interactive: true)
+                    ChatGPTKnotLogo(size: 36, isSpinning: false)
+                }
+
+                Text("Come posso aiutarti oggi?")
+                    .font(.title2.bold())
+                    .multilineTextAlignment(.center)
+
+                if !isServerReachable {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 7, height: 7)
+                            Text("Configura endpoint freellmapi")
+                                .font(.caption.weight(.medium))
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .liquidGlassCapsule(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Spacer()
+
+            // Horizontal Prompt Suggestions
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(PromptSuggestion.defaults) { item in
+                        Button {
+                            HapticManager.shared.selection(enabled: settings.hapticsEnabled)
+                            inputText = item.prompt
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Image(systemName: item.icon)
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(item.tint)
+                                Text(item.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(item.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(width: 195, alignment: .leading)
+                            .padding(14)
+                            .liquidGlass(cornerRadius: 18, interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.bottom, 8)
+        }
+    }
+
+    // MARK: - Messages Feed
+
+    private var messagesScrollView: some View {
+        ScrollViewReader { proxy in
+            ZStack(alignment: .bottom) {
+                ScrollView {
+                    LazyVStack(spacing: 22) {
+                        ForEach(activeMessages) { msg in
+                            MessageBubbleView(
+                                message: msg,
+                                isStreaming: isStreaming && streamingMessageId == msg.id,
+                                availableModels: availableModels,
+                                onRegenerate: { overrideModel in
+                                    regenerateResponse(for: msg, overrideModelId: overrideModel)
+                                },
+                                onEditUserMessage: { updatedText in
+                                    editAndResend(message: msg, newText: updatedText)
+                                },
+                                onOpenCanvas: { lang, code in
+                                    activeCanvas = CanvasPayload(language: lang, code: code)
+                                }
+                            )
+                            .id(msg.id)
+                        }
+
+                        Color.clear
+                            .frame(height: 16)
+                            .id("BOTTOM_ANCHOR")
+                    }
+                    .padding(.top, 10)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: activeMessages.last?.content) { _, _ in
+                    if isStreaming {
+                        proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
+                    }
+                }
+                .onChange(of: activeMessages.count) { _, _ in
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Chat Actions & Streaming Orchestration
+
+    private func startNewChat() {
+        stopGeneration()
+        selectedThread = nil
+        temporaryMessages.removeAll()
+        inputText = ""
+        pendingAttachments.removeAll()
+    }
+
+    private func closeDrawer() {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            isDrawerOpen = false
+            dragOffset = 0
+        }
+    }
+
+    private func deleteThread(_ thread: ChatThread) {
+        if selectedThread?.id == thread.id {
+            selectedThread = nil
+        }
+        modelContext.delete(thread)
+        try? modelContext.save()
+    }
+
+    private func clearAllHistory() {
+        stopGeneration()
+        selectedThread = nil
+        for thread in threads {
+            modelContext.delete(thread)
+        }
+        try? modelContext.save()
+    }
+
+    private func sendMessage() {
+        let rawPrompt = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawPrompt.isEmpty || !pendingAttachments.isEmpty else { return }
+
+        // Extract document text context if files were attached
+        var fullPromptText = rawPrompt
+        var docNames: [String] = []
+        var imageB64s: [String] = []
+
+        for att in pendingAttachments {
+            if att.kind == .image, let b64 = att.base64JPEG {
+                imageB64s.append(b64)
+            } else if att.kind == .document {
+                docNames.append(att.fileName)
+                if let extracted = att.extractedText, !extracted.isEmpty {
+                    fullPromptText += "\n\n--- Contenuto file allegato: \(att.fileName) ---\n\(extracted)"
+                }
+            }
+        }
+
+        inputText = ""
+        pendingAttachments.removeAll()
+
+        // Ensure active thread exists if not Temporary Chat
+        let targetThread: ChatThread?
+        if isTemporaryChat {
+            targetThread = nil
+        } else if let existing = selectedThread {
+            targetThread = existing
+        } else {
+            let newThread = ChatThread(
+                title: String(rawPrompt.prefix(36)).isEmpty ? "Nuova chat" : String(rawPrompt.prefix(36)),
+                modelId: settings.selectedModelId
+            )
+            modelContext.insert(newThread)
+            selectedThread = newThread
+            targetThread = newThread
+        }
+
+        let userMsg = ChatMessage(
+            role: .user,
+            content: fullPromptText,
+            modelId: settings.selectedModelId,
+            attachmentNames: docNames,
+            imageBase64List: imageB64s,
+            thread: targetThread
+        )
+
+        if let targetThread {
+            targetThread.messages.append(userMsg)
+            targetThread.updatedAt = Date()
+        } else {
+            temporaryMessages.append(userMsg)
+        }
+
+        triggerAssistantReply(in: targetThread, modelOverride: nil)
+    }
+
+    private func regenerateResponse(for assistantMessage: ChatMessage, overrideModelId: String?) {
+        stopGeneration()
+        if let overrideModelId {
+            settings.selectedModelId = overrideModelId
+        }
+
+        if isTemporaryChat {
+            if let idx = temporaryMessages.firstIndex(where: { $0.id == assistantMessage.id }) {
+                temporaryMessages.removeSubrange(idx...)
+            }
+            triggerAssistantReply(in: nil, modelOverride: overrideModelId)
+        } else if let thread = selectedThread {
+            let sorted = thread.sortedMessages
+            if let idx = sorted.firstIndex(where: { $0.id == assistantMessage.id }) {
+                let toDelete = sorted[idx...]
+                for m in toDelete {
+                    thread.messages.removeAll { $0.id == m.id }
+                    modelContext.delete(m)
+                }
+            }
+            triggerAssistantReply(in: thread, modelOverride: overrideModelId)
+        }
+    }
+
+    private func editAndResend(message: ChatMessage, newText: String) {
+        stopGeneration()
+        message.content = newText
+
+        if isTemporaryChat {
+            if let idx = temporaryMessages.firstIndex(where: { $0.id == message.id }), idx + 1 < temporaryMessages.count {
+                temporaryMessages.removeSubrange((idx + 1)...)
+            }
+            triggerAssistantReply(in: nil, modelOverride: nil)
+        } else if let thread = selectedThread {
+            let sorted = thread.sortedMessages
+            if let idx = sorted.firstIndex(where: { $0.id == message.id }), idx + 1 < sorted.count {
+                for m in sorted[(idx + 1)...] {
+                    thread.messages.removeAll { $0.id == m.id }
+                    modelContext.delete(m)
+                }
+            }
+            triggerAssistantReply(in: thread, modelOverride: nil)
+        }
+    }
+
+    private func triggerAssistantReply(in thread: ChatThread?, modelOverride: String?) {
+        let modelToUse = modelOverride ?? settings.selectedModelId
+
+        let assistantMsg = ChatMessage(
+            role: .assistant,
+            content: "",
+            modelId: modelToUse,
+            thread: thread
+        )
+
+        if let thread {
+            thread.messages.append(assistantMsg)
+            thread.updatedAt = Date()
+            thread.modelId = modelToUse
+        } else {
+            temporaryMessages.append(assistantMsg)
+        }
+
+        isStreaming = true
+        streamingMessageId = assistantMsg.id
+
+        // Build full conversation history payload
+        let historySource = thread?.sortedMessages ?? temporaryMessages
+        var requestMessages: [LLMRequestMessage] = [
+            LLMRequestMessage(role: "system", text: settings.composeSystemPrompt(), imageBase64List: [])
+        ]
+
+        for msg in historySource where msg.id != assistantMsg.id {
+            requestMessages.append(
+                LLMRequestMessage(
+                    role: msg.roleRaw,
+                    text: msg.content,
+                    imageBase64List: msg.imageBase64List
+                )
+            )
+        }
+
+        let startTime = Date()
+        let isFirstTurn = historySource.filter({ $0.role == .user }).count == 1
+        let firstUserPrompt = historySource.first(where: { $0.role == .user })?.content ?? ""
+
+        generationTask = Task {
+            do {
+                for try await delta in FreeLLMService.shared.streamCompletion(
+                    messages: requestMessages,
+                    modelId: modelToUse,
+                    baseURL: settings.baseURL,
+                    apiKey: settings.apiKey,
+                    temperature: settings.temperature,
+                    maxTokens: settings.maxTokens,
+                    stream: settings.enableStreaming
+                ) {
+                    if Task.isCancelled { break }
+                    switch delta {
+                    case .reasoning(let thoughtChunk):
+                        assistantMsg.reasoningContent += thoughtChunk
+                        assistantMsg.thinkingDurationSeconds = Date().timeIntervalSince(startTime)
+                        HapticManager.shared.streamTick(enabled: settings.hapticsEnabled)
+
+                    case .content(let textChunk):
+                        assistantMsg.content += textChunk
+                        HapticManager.shared.streamTick(enabled: settings.hapticsEnabled)
+
+                    case .finished:
+                        break
+                    }
+                }
+
+                isStreaming = false
+                streamingMessageId = nil
+                isServerReachable = true
+                HapticManager.shared.notify(.success, enabled: settings.hapticsEnabled)
+                try? modelContext.save()
+
+                // Auto-generate smart ChatGPT title on first exchange
+                if isFirstTurn, settings.autoGenerateTitles, let thread, !assistantMsg.content.isEmpty {
+                    if let smartTitle = await FreeLLMService.shared.generateChatTitle(
+                        firstUserMessage: firstUserPrompt,
+                        assistantReply: assistantMsg.content,
+                        modelId: modelToUse,
+                        baseURL: settings.baseURL,
+                        apiKey: settings.apiKey
+                    ) {
+                        thread.title = smartTitle
+                        try? modelContext.save()
+                    }
+                }
+            } catch {
+                isStreaming = false
+                streamingMessageId = nil
+                if !Task.isCancelled {
+                    if assistantMsg.content.isEmpty {
+                        assistantMsg.content = error.localizedDescription
+                        assistantMsg.isError = true
+                    }
+                    HapticManager.shared.notify(.error, enabled: settings.hapticsEnabled)
+                    try? modelContext.save()
+                }
+            }
+        }
+    }
+
+    private func stopGeneration() {
+        generationTask?.cancel()
+        generationTask = nil
+        isStreaming = false
+        streamingMessageId = nil
+        try? modelContext.save()
+    }
+
+    private func appendVoiceTurn(userQuery: String, aiReply: String) {
+        let targetThread: ChatThread?
+        if isTemporaryChat {
+            targetThread = nil
+        } else if let existing = selectedThread {
+            targetThread = existing
+        } else {
+            let newThread = ChatThread(title: String(userQuery.prefix(36)), modelId: settings.selectedModelId)
+            modelContext.insert(newThread)
+            selectedThread = newThread
+            targetThread = newThread
+        }
+
+        let uMsg = ChatMessage(role: .user, content: userQuery, modelId: settings.selectedModelId, thread: targetThread)
+        let aMsg = ChatMessage(role: .assistant, content: aiReply, modelId: settings.selectedModelId, thread: targetThread)
+
+        if let targetThread {
+            targetThread.messages.append(uMsg)
+            targetThread.messages.append(aMsg)
+            targetThread.updatedAt = Date()
+            try? modelContext.save()
+        } else {
+            temporaryMessages.append(uMsg)
+            temporaryMessages.append(aMsg)
+        }
+    }
+
+    @discardableResult
+    private func refreshModelsFromServer() async -> (count: Int, latencyMs: Int, error: String?) {
+        do {
+            let result = try await FreeLLMService.shared.fetchModels(baseURL: settings.baseURL, apiKey: settings.apiKey)
+            availableModels = result.models
+            isServerReachable = true
+            return (result.models.count, result.latencyMs, nil)
+        } catch {
+            isServerReachable = false
+            return (availableModels.count, 0, error.localizedDescription)
+        }
+    }
+}
