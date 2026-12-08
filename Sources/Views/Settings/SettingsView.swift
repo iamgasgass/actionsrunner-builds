@@ -29,7 +29,7 @@ struct SettingsView: View {
                         Text("Endpoint Base URL")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        TextField("http://localhost:3000/v1", text: Bindable(settings).baseURL)
+                        TextField("https://freellmapi.co/v1", text: Bindable(settings).baseURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
@@ -39,6 +39,7 @@ struct SettingsView: View {
                     // Quick URL Presets
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
+                            presetButton("Cloud FREE (Senza Server)", url: "https://freellmapi.co/v1")
                             presetButton("Localhost :3000", url: "http://localhost:3000/v1")
                             presetButton("Localhost :8000", url: "http://localhost:8000/v1")
                             presetButton("Mac LAN (.local)", url: "http://macbook.local:3000/v1")
@@ -97,9 +98,8 @@ struct SettingsView: View {
 
                     if showSetupGuide {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("1. Clona github.com/tashfeenahmed/freellmapi sul tuo Mac, PC o server cloud (Render/Vercel/Railway).")
-                            Text("2. Avvia il server con npm install && npm start (porta predefinita 3000).")
-                            Text("3. Inserisci qui sopra l'indirizzo IP locale (es. http://192.168.1.X:3000/v1) oppure l'URL HTTPS pubblico.")
+                            Text("• Modalità Cloud (Default): usa https://freellmapi.co/v1 e sincronizza automaticamente i modelli da https://freellmapi.co/models senza avviare alcun server.")
+                            Text("• Modalità Self-Hosted (Opzionale): clona github.com/tashfeenahmed/freellmapi, avvialo con npm start e seleziona Localhost o Mac LAN.")
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)

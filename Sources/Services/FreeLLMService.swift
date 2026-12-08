@@ -9,11 +9,11 @@ enum LLMServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL(let url):
-            return "URL endpoint non valido: \(url). Verifica l'indirizzo di freellmapi nelle Impostazioni."
+            return "URL endpoint non valido: \(url). Verifica l'indirizzo nelle Impostazioni."
         case .httpError(let code, let message):
             return "Errore server (HTTP \(code)): \(message)"
         case .emptyResponse:
-            return "Il modello ha restituito una risposta vuota. Prova a selezionare un altro modello su freellmapi."
+            return "Il modello ha restituito una risposta vuota. Prova a selezionare un altro modello FREE."
         case .cancelled:
             return "Generazione interrotta."
         }
@@ -40,79 +40,107 @@ final class FreeLLMService {
     func normalizedBaseURL(from raw: String) -> String {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            trimmed = "http://localhost:3000/v1"
+            trimmed = AppSettings.defaultCloudEndpoint
         }
         while trimmed.hasSuffix("/") {
             trimmed.removeLast()
         }
-        if !trimmed.hasSuffix("/v1") {
+        // If user pasted full endpoint like https://freellmapi.co/models or /chat/completions, normalize to base
+        for suffix in ["/chat/completions", "/models"] {
+            if trimmed.lowercased().hasSuffix(suffix) {
+                trimmed = String(trimmed.dropLast(suffix.count))
+            }
+        }
+        while trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        if !trimmed.lowercased().hasSuffix("/v1") {
             trimmed += "/v1"
         }
         return trimmed
     }
 
-    // MARK: - Fetch Models from freellmapi (/v1/models)
+    func rootURLWithoutV1(from raw: String) -> String {
+        let base = normalizedBaseURL(from: raw)
+        if base.lowercased().hasSuffix("/v1") {
+            return String(base.dropLast(3))
+        }
+        return base
+    }
+
+    // MARK: - Fetch Models from freellmapi.co/models & /v1/models
 
     func fetchModels(baseURL rawURL: String, apiKey: String) async throws -> (models: [AIModelInfo], latencyMs: Int) {
         let base = normalizedBaseURL(from: rawURL)
-        guard let url = URL(string: "\(base)/models") else {
-            throw LLMServiceError.invalidURL(base)
+        let root = rootURLWithoutV1(from: rawURL)
+
+        var candidateEndpoints: [String] = []
+        if root.lowercased().contains("freellmapi.co") {
+            // Query https://freellmapi.co/models first, then https://freellmapi.co/v1/models
+            candidateEndpoints = ["\(root)/models", "\(base)/models"]
+        } else {
+            candidateEndpoints = ["\(base)/models", "\(root)/models"]
         }
 
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 15
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !key.isEmpty {
-            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        }
+        var lastError: Error = LLMServiceError.emptyResponse
 
-        let start = Date()
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let latency = Int(Date().timeIntervalSince(start) * 1000)
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LLMServiceError.emptyResponse
-        }
-        guard (200...299).contains(http.statusCode) else {
-            let bodyText = String(data: data, encoding: .utf8) ?? "Nessun dettaglio"
-            throw LLMServiceError.httpError(statusCode: http.statusCode, message: bodyText)
-        }
-
-        struct ModelsListResponse: Decodable {
-            struct ModelEntry: Decodable {
-                let id: String
+        for endpoint in candidateEndpoints {
+            guard let url = URL(string: endpoint) else {
+                lastError = LLMServiceError.invalidURL(endpoint)
+                continue
             }
-            let data: [ModelEntry]?
-        }
 
-        let decoded = try JSONDecoder().decode(ModelsListResponse.self, from: data)
-        let fetchedIds = decoded.data?.map(\.id) ?? []
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.timeoutInterval = 15
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !key.isEmpty {
+                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            }
 
-        var merged: [AIModelInfo] = []
-        var seen = Set<String>()
+            do {
+                let start = Date()
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let latency = Int(Date().timeIntervalSince(start) * 1000)
 
-        for id in fetchedIds where !id.isEmpty {
-            let lower = id.lowercased()
-            if !seen.contains(lower) {
-                seen.insert(lower)
-                merged.append(AIModelInfo.infer(from: id))
+                guard let http = response as? HTTPURLResponse else { continue }
+                guard (200...299).contains(http.statusCode) else {
+                    let bodyText = String(data: data, encoding: .utf8) ?? "Nessun dettaglio"
+                    lastError = LLMServiceError.httpError(statusCode: http.statusCode, message: bodyText)
+                    continue
+                }
+
+                let fetchedIds = Self.parseModelIDs(from: data)
+                var merged: [AIModelInfo] = []
+                var seen = Set<String>()
+
+                for id in fetchedIds where !id.isEmpty {
+                    let lower = id.lowercased()
+                    if !seen.contains(lower) {
+                        seen.insert(lower)
+                        merged.append(AIModelInfo.infer(from: id))
+                    }
+                }
+
+                for curated in AIModelInfo.curatedCatalog {
+                    let lower = curated.id.lowercased()
+                    if !seen.contains(lower) {
+                        seen.insert(lower)
+                        merged.append(curated)
+                    }
+                }
+
+                return (merged, max(1, latency))
+            } catch {
+                lastError = error
             }
         }
 
-        for curated in AIModelInfo.curatedCatalog {
-            let lower = curated.id.lowercased()
-            if !seen.contains(lower) {
-                seen.insert(lower)
-                merged.append(curated)
-            }
-        }
-
-        return (merged, max(1, latency))
+        throw lastError
     }
 
-    // MARK: - Stream Chat Completions (/v1/chat/completions)
+    // MARK: - Stream Chat Completions (/v1/chat/completions with /chat/completions fallback)
 
     func streamCompletion(
         messages: [LLMRequestMessage],
@@ -124,25 +152,14 @@ final class FreeLLMService {
         stream: Bool
     ) -> AsyncThrowingStream<LLMStreamDelta, Error> {
         let base = normalizedBaseURL(from: rawURL)
+        let root = rootURLWithoutV1(from: rawURL)
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    guard let url = URL(string: "\(base)/chat/completions") else {
-                        throw LLMServiceError.invalidURL(base)
-                    }
-
-                    var request = URLRequest(url: url)
-                    request.httpMethod = "POST"
-                    request.timeoutInterval = 120
-                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    request.setValue(stream ? "text/event-stream" : "application/json", forHTTPHeaderField: "Accept")
-                    if !cleanKey.isEmpty {
-                        request.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
-                    } else {
-                        request.setValue("Bearer freellmapi", forHTTPHeaderField: "Authorization")
-                    }
+                    let candidateURLs = ["\(base)/chat/completions", "\(root)/chat/completions"]
+                    var selectedRequest: URLRequest? = nil
 
                     let payloadMessages: [[String: Any]] = messages.map { msg in
                         if msg.imageBase64List.isEmpty {
@@ -176,11 +193,34 @@ final class FreeLLMService {
                         "max_tokens": maxTokens,
                         "stream": stream
                     ]
+                    let encodedBody = try JSONSerialization.data(withJSONObject: body)
 
-                    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                    func buildRequest(for urlString: String) throws -> URLRequest {
+                        guard let url = URL(string: urlString) else {
+                            throw LLMServiceError.invalidURL(urlString)
+                        }
+                        var req = URLRequest(url: url)
+                        req.httpMethod = "POST"
+                        req.timeoutInterval = 120
+                        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                        req.setValue(stream ? "text/event-stream" : "application/json", forHTTPHeaderField: "Accept")
+                        if !cleanKey.isEmpty {
+                            req.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
+                        } else {
+                            req.setValue("Bearer freellmapi", forHTTPHeaderField: "Authorization")
+                        }
+                        req.httpBody = encodedBody
+                        return req
+                    }
+
+                    selectedRequest = try buildRequest(for: candidateURLs[0])
 
                     if !stream {
-                        let (data, response) = try await URLSession.shared.data(for: request)
+                        var (data, response) = try await URLSession.shared.data(for: selectedRequest!)
+                        if let http = response as? HTTPURLResponse, (http.statusCode == 404 || http.statusCode == 405), candidateURLs.count > 1 {
+                            let fallbackReq = try buildRequest(for: candidateURLs[1])
+                            (data, response) = try await URLSession.shared.data(for: fallbackReq)
+                        }
                         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                             let errBody = String(data: data, encoding: .utf8) ?? "Errore sconosciuto"
                             throw LLMServiceError.httpError(statusCode: http.statusCode, message: errBody)
@@ -199,7 +239,12 @@ final class FreeLLMService {
                         return
                     }
 
-                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                    var (bytes, response) = try await URLSession.shared.bytes(for: selectedRequest!)
+                    if let http = response as? HTTPURLResponse, (http.statusCode == 404 || http.statusCode == 405), candidateURLs.count > 1 {
+                        let fallbackReq = try buildRequest(for: candidateURLs[1])
+                        (bytes, response) = try await URLSession.shared.bytes(for: fallbackReq)
+                    }
+
                     if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                         var errorChunks: [UInt8] = []
                         for try await byte in bytes {
@@ -347,6 +392,54 @@ final class FreeLLMService {
         } catch {
             return nil
         }
+    }
+
+    // MARK: - Flexible Models JSON Parser (supports freellmapi.co/models & OpenAI /v1/models)
+
+    private nonisolated static func parseModelIDs(from data: Data) -> [String] {
+        guard let rootObj = try? JSONSerialization.jsonObject(with: data) else {
+            return []
+        }
+
+        func extractIDs(from array: [Any]) -> [String] {
+            var results: [String] = []
+            for item in array {
+                if let str = item as? String {
+                    results.append(str)
+                } else if let dict = item as? [String: Any] {
+                    if let id = dict["id"] as? String {
+                        results.append(id)
+                    } else if let model = dict["model"] as? String {
+                        results.append(model)
+                    } else if let name = dict["name"] as? String {
+                        results.append(name)
+                    }
+                }
+            }
+            return results
+        }
+
+        if let dict = rootObj as? [String: Any] {
+            if let dataArr = dict["data"] as? [Any] {
+                return extractIDs(from: dataArr)
+            }
+            if let modelsArr = dict["models"] as? [Any] {
+                return extractIDs(from: modelsArr)
+            }
+            if let modelsDict = dict["models"] as? [String: Any] {
+                return Array(modelsDict.keys).sorted()
+            }
+            // Fallback: top-level dictionary keys excluding metadata fields
+            let metaKeys: Set<String> = ["object", "status", "success", "message", "count", "total"]
+            let keys = dict.keys.filter { !metaKeys.contains($0.lowercased()) }
+            if !keys.isEmpty {
+                return keys.sorted()
+            }
+        } else if let arr = rootObj as? [Any] {
+            return extractIDs(from: arr)
+        }
+
+        return []
     }
 
     // MARK: - Helpers

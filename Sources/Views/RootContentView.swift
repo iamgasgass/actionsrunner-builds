@@ -295,26 +295,24 @@ struct RootContentView: View {
                     .font(.title2.bold())
                     .multilineTextAlignment(.center)
 
-                if !isServerReachable {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 7, height: 7)
-                            Text("Configura endpoint freellmapi")
-                                .font(.caption.weight(.medium))
-                            Image(systemName: "chevron.right")
-                                .font(.caption2)
-                        }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .liquidGlassCapsule(interactive: true)
+                Button {
+                    showModelPicker = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 7, height: 7)
+                        Text(settings.isCloudFreeMode ? "\(availableModels.count) Modelli FREE pronti • Zero Server" : (isServerReachable ? "FreeLLMAPI Connesso" : "Configura endpoint"))
+                            .font(.caption.weight(.medium))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
                     }
-                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .liquidGlassCapsule(interactive: true)
                 }
+                .buttonStyle(.plain)
             }
 
             Spacer()

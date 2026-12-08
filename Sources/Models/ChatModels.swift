@@ -117,37 +117,99 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
     let supportsVision: Bool
     let supportsReasoning: Bool
     let contextWindow: String
+    let isFree: Bool
 
     static let curatedCatalog: [AIModelInfo] = [
+        // Flagship FREE Models
         AIModelInfo(
             id: "gpt-4o",
             name: "GPT-4o",
             provider: "OpenAI / FreeLLM",
             category: .flagship,
-            description: "Modello principale per ragionamento, scrittura creativa e visione.",
+            description: "Modello principale gratuito per ragionamento, scrittura creativa e visione.",
             supportsVision: true,
             supportsReasoning: false,
-            contextWindow: "128K"
+            contextWindow: "128K",
+            isFree: true
         ),
         AIModelInfo(
-            id: "o3-mini",
-            name: "o3-mini",
+            id: "gpt-4.1",
+            name: "GPT-4.1",
             provider: "OpenAI / FreeLLM",
-            category: .reasoning,
-            description: "Ragionamento logico avanzato step-by-step per matematica e codice.",
-            supportsVision: false,
-            supportsReasoning: true,
-            contextWindow: "200K"
+            category: .flagship,
+            description: "Modello di punta ad alta precisione per istruzioni complesse e coding.",
+            supportsVision: true,
+            supportsReasoning: false,
+            contextWindow: "1M",
+            isFree: true
         ),
         AIModelInfo(
             id: "claude-3-7-sonnet",
             name: "Claude 3.7 Sonnet",
             provider: "Anthropic / FreeLLM",
-            category: .coding,
-            description: "Eccellente per architettura software, refactoring e analisi complesse.",
+            category: .flagship,
+            description: "Eccellente per architettura software, analisi profonde e scrittura naturale.",
             supportsVision: true,
             supportsReasoning: true,
-            contextWindow: "200K"
+            contextWindow: "200K",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "claude-3-5-sonnet",
+            name: "Claude 3.5 Sonnet",
+            provider: "Anthropic / FreeLLM",
+            category: .flagship,
+            description: "Bilanciamento ideale tra velocità, comprensione del codice e stile.",
+            supportsVision: true,
+            supportsReasoning: false,
+            contextWindow: "200K",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "gemini-2.5-pro",
+            name: "Gemini 2.5 Pro",
+            provider: "Google / FreeLLM",
+            category: .flagship,
+            description: "Comprensione multimodale profonda e finestra di contesto estesa fino a 1M.",
+            supportsVision: true,
+            supportsReasoning: true,
+            contextWindow: "1M",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "deepseek-v3",
+            name: "DeepSeek V3",
+            provider: "DeepSeek / FreeLLM",
+            category: .flagship,
+            description: "Modello generalista ad alte prestazioni con risposte rapide e accurate.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true
+        ),
+
+        // Reasoning FREE Models
+        AIModelInfo(
+            id: "o3-mini",
+            name: "o3-mini",
+            provider: "OpenAI / FreeLLM",
+            category: .reasoning,
+            description: "Ragionamento logico avanzato step-by-step per matematica, scienza e codice.",
+            supportsVision: false,
+            supportsReasoning: true,
+            contextWindow: "200K",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "o4-mini",
+            name: "o4-mini",
+            provider: "OpenAI / FreeLLM",
+            category: .reasoning,
+            description: "Ragionamento rapido multimodale ottimizzato per problemi analitici.",
+            supportsVision: true,
+            supportsReasoning: true,
+            contextWindow: "200K",
+            isFree: true
         ),
         AIModelInfo(
             id: "deepseek-r1",
@@ -157,48 +219,101 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
             description: "Catena di pensiero visibile per problemi scientifici e algoritmici.",
             supportsVision: false,
             supportsReasoning: true,
-            contextWindow: "128K"
+            contextWindow: "128K",
+            isFree: true
         ),
         AIModelInfo(
-            id: "deepseek-v3",
-            name: "DeepSeek V3",
-            provider: "DeepSeek / FreeLLM",
-            category: .flagship,
-            description: "Modello generalista ad alte prestazioni con risposte rapide e precise.",
+            id: "qwq-32b",
+            name: "Qwen QwQ 32B",
+            provider: "Alibaba / FreeLLM",
+            category: .reasoning,
+            description: "Modello open-weights focalizzato su deduzione logica e problem solving.",
             supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K"
-        ),
-        AIModelInfo(
-            id: "gemini-2.5-pro",
-            name: "Gemini 2.5 Pro",
-            provider: "Google / FreeLLM",
-            category: .flagship,
-            description: "Comprensione multimodale profonda e finestra di contesto estesa.",
-            supportsVision: true,
             supportsReasoning: true,
-            contextWindow: "1M"
+            contextWindow: "128K",
+            isFree: true
         ),
+
+        // Fast FREE Models
         AIModelInfo(
             id: "gpt-4o-mini",
             name: "GPT-4o mini",
             provider: "OpenAI / FreeLLM",
             category: .fast,
-            description: "Risposte istantanee a bassissima latenza per attività quotidiane.",
+            description: "Risposte istantanee a bassissima latenza per attività quotidiane e vision.",
             supportsVision: true,
             supportsReasoning: false,
-            contextWindow: "128K"
+            contextWindow: "128K",
+            isFree: true
         ),
         AIModelInfo(
-            id: "llama-3.3-70b",
-            name: "Llama 3.3 70B",
-            provider: "Meta / FreeLLM",
-            category: .openSource,
-            description: "Modello open-weights versatile e bilanciato per conversazioni naturali.",
+            id: "gpt-4.1-mini",
+            name: "GPT-4.1 mini",
+            provider: "OpenAI / FreeLLM",
+            category: .fast,
+            description: "Velocità elevata con supporto contesto lungo e qualità superiore.",
+            supportsVision: true,
+            supportsReasoning: false,
+            contextWindow: "1M",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "gpt-4.1-nano",
+            name: "GPT-4.1 nano",
+            provider: "OpenAI / FreeLLM",
+            category: .fast,
+            description: "Il modello più rapido e leggero della famiglia GPT-4.1.",
             supportsVision: false,
             supportsReasoning: false,
-            contextWindow: "128K"
+            contextWindow: "1M",
+            isFree: true
         ),
+        AIModelInfo(
+            id: "gemini-2.5-flash",
+            name: "Gemini 2.5 Flash",
+            provider: "Google / FreeLLM",
+            category: .fast,
+            description: "Streaming ultra-rapido con capacità di ragionamento e visione.",
+            supportsVision: true,
+            supportsReasoning: true,
+            contextWindow: "1M",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "gemini-2.0-flash",
+            name: "Gemini 2.0 Flash",
+            provider: "Google / FreeLLM",
+            category: .fast,
+            description: "Modello multimodale reattivo per chat istantanee e analisi documenti.",
+            supportsVision: true,
+            supportsReasoning: false,
+            contextWindow: "1M",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "claude-3-5-haiku",
+            name: "Claude 3.5 Haiku",
+            provider: "Anthropic / FreeLLM",
+            category: .fast,
+            description: "Risposte fulminee e concise ideale per sintesi e chat vocali.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "200K",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "grok-3-mini",
+            name: "Grok 3 mini",
+            provider: "xAI / FreeLLM",
+            category: .fast,
+            description: "Ragionamento veloce e diretto per domande tecniche e logiche.",
+            supportsVision: false,
+            supportsReasoning: true,
+            contextWindow: "131K",
+            isFree: true
+        ),
+
+        // Coding FREE Models
         AIModelInfo(
             id: "qwen-2.5-coder-32b",
             name: "Qwen 2.5 Coder 32B",
@@ -207,7 +322,54 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
             description: "Specializzato in generazione codice Swift, Python, TypeScript e debug.",
             supportsVision: false,
             supportsReasoning: false,
-            contextWindow: "128K"
+            contextWindow: "128K",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "codestral-latest",
+            name: "Codestral",
+            provider: "Mistral / FreeLLM",
+            category: .coding,
+            description: "Ottimizzato per completamento software, refactoring e architettura.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "256K",
+            isFree: true
+        ),
+
+        // Open Source FREE Models
+        AIModelInfo(
+            id: "llama-3.3-70b",
+            name: "Llama 3.3 70B",
+            provider: "Meta / FreeLLM",
+            category: .openSource,
+            description: "Modello open-weights versatile e bilanciato per conversazioni naturali.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "llama-3.1-405b",
+            name: "Llama 3.1 405B",
+            provider: "Meta / FreeLLM",
+            category: .openSource,
+            description: "Modello open-weights su larga scala per ragionamento e sintesi avanzata.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true
+        ),
+        AIModelInfo(
+            id: "mistral-large",
+            name: "Mistral Large",
+            provider: "Mistral / FreeLLM",
+            category: .openSource,
+            description: "Modello europeo multilingua ad alta precisione per analisi e scrittura.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true
         )
     ]
 
@@ -216,18 +378,20 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
             return existing
         }
         let lower = id.lowercased()
-        let isReasoning = lower.contains("r1") || lower.contains("o1") || lower.contains("o3") || lower.contains("think") || lower.contains("qwq")
-        let isVision = lower.contains("4o") || lower.contains("vision") || lower.contains("gemini") || lower.contains("claude-3")
-        let isCoding = lower.contains("coder") || lower.contains("codestral") || lower.contains("sonnet")
-        let isFast = lower.contains("mini") || lower.contains("flash") || lower.contains("haiku") || lower.contains("8b")
+        let isReasoning = lower.contains("r1") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4") || lower.contains("think") || lower.contains("qwq") || lower.contains("reason")
+        let isVision = lower.contains("4o") || lower.contains("4.1") || lower.contains("vision") || lower.contains("gemini") || lower.contains("claude-3") || lower.contains("claude-4") || lower.contains("vl")
+        let isCoding = lower.contains("coder") || lower.contains("codestral") || lower.contains("sonnet") || lower.contains("devstral")
+        let isFast = lower.contains("mini") || lower.contains("flash") || lower.contains("haiku") || lower.contains("nano") || lower.contains("8b") || lower.contains("lite")
 
         let category: ModelCategory
         if isReasoning { category = .reasoning }
         else if isCoding { category = .coding }
         else if isFast { category = .fast }
+        else if lower.contains("gpt") || lower.contains("claude") || lower.contains("gemini") { category = .flagship }
         else { category = .openSource }
 
         let displayName = id
+            .replacingOccurrences(of: ":free", with: "")
             .replacingOccurrences(of: "-", with: " ")
             .replacingOccurrences(of: "_", with: " ")
             .capitalized
@@ -237,10 +401,11 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
             name: displayName,
             provider: "FreeLLMAPI",
             category: category,
-            description: "Modello rilevato dinamicamente dal tuo endpoint freellmapi.",
+            description: "Modello FREE rilevato automaticamente da freellmapi.co/models.",
             supportsVision: isVision,
             supportsReasoning: isReasoning,
-            contextWindow: "128K"
+            contextWindow: "128K",
+            isFree: true
         )
     }
 }
@@ -306,6 +471,8 @@ struct PromptSuggestion: Identifiable, Sendable {
 @Observable
 @MainActor
 final class AppSettings {
+    static let defaultCloudEndpoint = "https://freellmapi.co/v1"
+
     var baseURL: String {
         didSet { UserDefaults.standard.set(baseURL, forKey: "llm.baseURL") }
     }
@@ -360,7 +527,13 @@ final class AppSettings {
 
     init() {
         let defaults = UserDefaults.standard
-        self.baseURL = defaults.string(forKey: "llm.baseURL") ?? "http://localhost:3000/v1"
+        let savedBase = defaults.string(forKey: "llm.baseURL")
+        if let savedBase, !savedBase.isEmpty, savedBase != "http://localhost:3000/v1" {
+            self.baseURL = savedBase
+        } else {
+            self.baseURL = Self.defaultCloudEndpoint
+            defaults.set(Self.defaultCloudEndpoint, forKey: "llm.baseURL")
+        }
         self.apiKey = defaults.string(forKey: "llm.apiKey") ?? ""
         self.selectedModelId = defaults.string(forKey: "llm.selectedModelId") ?? "gpt-4o"
         self.temperature = defaults.object(forKey: "llm.temperature") as? Double ?? 0.7
@@ -377,6 +550,10 @@ final class AppSettings {
         self.speechRate = defaults.object(forKey: "llm.speechRate") as? Double ?? 0.52
         self.deepReasoningMode = defaults.bool(forKey: "llm.deepReasoningMode")
         self.webContextMode = defaults.bool(forKey: "llm.webContextMode")
+    }
+
+    var isCloudFreeMode: Bool {
+        baseURL.lowercased().contains("freellmapi.co")
     }
 
     var preferredColorScheme: ColorScheme? {

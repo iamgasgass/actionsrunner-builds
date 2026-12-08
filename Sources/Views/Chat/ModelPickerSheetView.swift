@@ -8,25 +8,55 @@ struct ModelPickerSheetView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
+    @State private var selectedCategory: ModelCategory? = nil
     @State private var customModelInput = ""
     @State private var isRefreshing = false
 
     var filteredModels: [AIModelInfo] {
-        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return models
-        }
-        let query = searchText.lowercased()
-        return models.filter {
-            $0.name.lowercased().contains(query) ||
-            $0.id.lowercased().contains(query) ||
-            $0.description.lowercased().contains(query)
+        models.filter { model in
+            let matchesCategory = (selectedCategory == nil || model.category == selectedCategory)
+            if !matchesCategory { return false }
+            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if q.isEmpty { return true }
+            return model.name.lowercased().contains(q) ||
+                   model.id.lowercased().contains(q) ||
+                   model.description.lowercased().contains(q) ||
+                   model.provider.lowercased().contains(q)
         }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Free Models Live Sync Header Pill
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundStyle(.green)
+                        Text("\(models.count) modelli FREE disponibili (freellmapi.co/models)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .liquidGlassCapsule(interactive: false, tint: .green)
+                    .padding(.horizontal)
+
+                    // Category Filter Pills
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            categoryPill(title: "Tutti (\(models.count))", category: nil)
+                            ForEach(ModelCategory.allCases, id: \.self) { cat in
+                                let count = models.filter { $0.category == cat }.count
+                                if count > 0 {
+                                    categoryPill(title: "\(cat.rawValue) (\(count))", category: cat)
+                                }
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+
                     // Custom Model ID Quick Input (for any freellmapi backend model)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("ID Modello Personalizzato (FreeLLMAPI)")
@@ -85,8 +115,8 @@ struct ModelPickerSheetView: View {
                 .padding(.vertical, 12)
             }
             .background(AuroraGlassBackdrop(style: settings.glassBackdropStyle))
-            .searchable(text: $searchText, prompt: "Cerca modello AI...")
-            .navigationTitle("Scegli Modello")
+            .searchable(text: $searchText, prompt: "Cerca modello AI FREE...")
+            .navigationTitle("Modelli FREE")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -111,6 +141,29 @@ struct ModelPickerSheetView: View {
         }
     }
 
+    private func categoryPill(title: String, category: ModelCategory?) -> some View {
+        let isSelected = selectedCategory == category
+        return Button {
+            withAnimation(.spring(response: 0.28)) {
+                selectedCategory = category
+            }
+            HapticManager.shared.selection(enabled: settings.hapticsEnabled)
+        } label: {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isSelected ? .white : .primary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background {
+                    if isSelected {
+                        Capsule().fill(Color.accentColor)
+                    }
+                }
+                .liquidGlassCapsule(interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
     private func modelRow(_ model: AIModelInfo) -> some View {
         let isSelected = selectedModelId.lowercased() == model.id.lowercased()
 
@@ -126,6 +179,9 @@ struct ModelPickerSheetView: View {
                             .font(.headline)
                             .foregroundStyle(.primary)
 
+                        if model.isFree {
+                            badge("FREE", tint: .green)
+                        }
                         if model.supportsReasoning {
                             badge("Reasoning", tint: .purple)
                         }
