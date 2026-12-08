@@ -2,27 +2,29 @@ name: LiquidGPT
 options:
   bundleIdPrefix: com.liquidgpt
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "17.0"
+  xcodeVersion: "16.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
 
 settings:
   base:
-    SWIFT_VERSION: "5.0"
-    SWIFT_STRICT_CONCURRENCY: targeted
-    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    MARKETING_VERSION: "12.0.0"
+    CURRENT_PROJECT_VERSION: "12"
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1,2"
-    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
-    DEAD_CODE_STRIPPING: "YES"
-    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-    ASSETCATALOG_COMPILER_OPTIMIZATION: space
   configs:
+    Debug:
+      SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+      SWIFT_COMPILATION_MODE: incremental
     Release:
+      SWIFT_OPTIMIZATION_LEVEL: "-O"
       SWIFT_COMPILATION_MODE: wholemodule
-      SWIFT_OPTIMIZATION_LEVEL: -O
-      COMPILER_INDEX_STORE_ENABLE: "NO"
-      STRIP_INSTALLED_PRODUCT: "YES"
+      DEAD_CODE_STRIPPING: YES
+      STRIP_INSTALLED_PRODUCT: YES
 
 targets:
   LiquidGPT:
@@ -30,15 +32,16 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-      - path: Resources
+      - path: Resources/Assets.xcassets
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.liquidgpt.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.liquidgpt.ios
         PRODUCT_NAME: LiquidGPT
         INFOPLIST_FILE: Resources/Info.plist
-        MARKETING_VERSION: "1.2.0"
-        CURRENT_PROJECT_VERSION: "11"
-        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
         DEVELOPMENT_TEAM: ""
-    scheme:
-      testTargets: []

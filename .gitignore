@@ -1,11 +1,18 @@
-# Xcode & Swift
+# macOS
 .DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode & XcodeGen
 *.xcodeproj
 *.xcworkspace
 xcuserdata/
 DerivedData/
 build/
 *.ipa
-*.dSYM
 *.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
 .swiftpm/

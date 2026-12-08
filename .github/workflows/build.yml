@@ -1,4 +1,4 @@
-name: Build iOS IPA (Latest Xcode + Liquid Glass)
+name: Build LiquidGPT v12 Unsigned IPA
 
 on:
   push:
@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-ios:
-    name: Build Unsigned IPA
+  build-ipa:
+    name: Compile iOS IPA (Latest Xcode + Swift 6)
     runs-on: macos-latest
 
     steps:
@@ -18,63 +18,65 @@ jobs:
 
       - name: Select Latest Installed Xcode
         run: |
-          BEST_XCODE=""
-          BEST_VER=""
-          for app in /Applications/Xcode*.app; do
-            [ -d "$app/Contents/Developer" ] || continue
-            VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist" 2>/dev/null || echo "0")
-            if [ -z "$BEST_VER" ] || [ "$(printf '%s\n%s\n' "$BEST_VER" "$VER" | sort -V | tail -n 1)" = "$VER" ]; then
-              BEST_VER="$VER"
-              BEST_XCODE="$app"
-            fi
-          done
-          if [ -n "$BEST_XCODE" ]; then
-            echo "Selecting latest Xcode $BEST_VER at $BEST_XCODE"
-            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selected Xcode: $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
           fi
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          swift --version
 
-      - name: Install XcodeGen
+      - name: Cache & Install XcodeGen
+        uses: actions/cache@v4
+        id: xcodegen-cache
+        with:
+          path: /usr/local/bin/xcodegen
+          key: xcodegen-${{ runner.os }}-v1
+
+      - name: Ensure XcodeGen Available
+        if: steps.xcodegen-cache.outputs.cache-hit != 'true'
         run: |
           if ! command -v xcodegen &> /dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+            brew install xcodegen
           fi
-          xcodegen --version
 
-      - name: Generate Xcode Project from project.yml
+      - name: Generate Xcode Project
         run: |
           xcodegen generate --spec project.yml
 
-      - name: Build Release App (Unsigned iOS)
+      - name: Build Release App Bundle (Unsigned)
         run: |
+          set -o pipefail
           xcodebuild \
             -project LiquidGPT.xcodeproj \
             -scheme LiquidGPT \
             -configuration Release \
             -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$PWD/build/DerivedData" \
-            CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos" \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
-            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            SWIFT_COMPILATION_MODE=wholemodule \
             clean build
 
       - name: Package Unsigned IPA
         run: |
-          test -d build/Release-iphoneos/LiquidGPT.app
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/LiquidGPT.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: LiquidGPT.app not found at $APP_PATH"
+            exit 1
+          fi
           mkdir -p build/Payload
-          cp -r build/Release-iphoneos/LiquidGPT.app build/Payload/
+          cp -R "$APP_PATH" build/Payload/
           cd build
-          zip -r -y ../LiquidGPT-unsigned.ipa Payload
-          cd ..
-          ls -lh LiquidGPT-unsigned.ipa
+          zip -qry LiquidGPT-v12.ipa Payload
+          ls -lh LiquidGPT-v12.ipa
 
-      - name: Upload IPA Artifact
+      - name: Upload LiquidGPT-v12 IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LiquidGPT-iOS-IPA
-          path: LiquidGPT-unsigned.ipa
+          name: LiquidGPT-v12-IPA
+          path: build/LiquidGPT-v12.ipa
           retention-days: 30
