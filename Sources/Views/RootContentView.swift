@@ -23,10 +23,12 @@ struct RootContentView: View {
     @State private var streamingMessageId: UUID? = nil
     @State private var generationTask: Task<Void, Never>? = nil
 
-    @State private var availableModels: [AIModelInfo] = AIModelInfo.curatedCatalog
+    @State private var availableModels: [AIModelInfo] = AIModelInfo.featuredFallback
     @State private var isServerReachable = false
 
-    // Drawer & Modal Sheets
+    // Scroll & Drawer State
+    @State private var isUserScrolledUp = false
+    @State private var lastAutoScrollTime: TimeInterval = 0
     @State private var isDrawerOpen = false
     @State private var dragOffset: CGFloat = 0
     @State private var showModelPicker = false
@@ -113,6 +115,7 @@ struct RootContentView: View {
             )
         }
         .task {
+            availableModels = await AIModelInfo.loadFullCatalogAsync()
             _ = await refreshModelsFromServer()
         }
         .sheet(isPresented: $showModelPicker) {
@@ -323,8 +326,8 @@ struct RootContentView: View {
                         HapticManager.shared.selection(enabled: settings.hapticsEnabled)
                         withAnimation(.spring(response: 0.3)) {
                             settings.codingStudioMode.toggle()
-                            if settings.codingStudioMode && settings.selectedModelId == "openai" {
-                                settings.selectedModelId = "qwen-coder"
+                            if settings.codingStudioMode && settings.selectedModelId == "gemini-3.8-flash" {
+                                settings.selectedModelId = "north-mini-code-1-0"
                             }
                         }
                     } label: {
@@ -378,7 +381,7 @@ struct RootContentView: View {
         }
     }
 
-    // MARK: - Messages Feed
+    // MARK: - Messages Feed (Throttled Auto-Scroll + Scroll-to-Bottom Pill)
 
     private var messagesScrollView: some View {
         ScrollViewReader { proxy in
@@ -390,11 +393,15 @@ struct RootContentView: View {
                                 message: msg,
                                 isStreaming: isStreaming && streamingMessageId == msg.id,
                                 availableModels: availableModels,
+                                settings: settings,
                                 onRegenerate: { overrideModel in
                                     regenerateResponse(for: msg, overrideModelId: overrideModel)
                                 },
                                 onEditUserMessage: { updatedText in
                                     editAndResend(message: msg, newText: updatedText)
+                                },
+                                onSaveContext: {
+                                    try? modelContext.save()
                                 },
                                 onOpenCanvas: { lang, code in
                                     activeCanvas = CanvasPayload(language: lang, code: code)
@@ -406,25 +413,51 @@ struct RootContentView: View {
                         Color.clear
                             .frame(height: 16)
                             .id("BOTTOM_ANCHOR")
+                            .onAppear { isUserScrolledUp = false }
+                            .onDisappear { isUserScrolledUp = true }
                     }
                     .padding(.top, 10)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: activeMessages.last?.content) { _, _ in
-                    if isStreaming {
-                        proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
+                    if isStreaming && !isUserScrolledUp {
+                        let now = Date.timeIntervalSinceReferenceDate
+                        if now - lastAutoScrollTime >= 0.12 {
+                            lastAutoScrollTime = now
+                            proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
+                        }
                     }
                 }
                 .onChange(of: activeMessages.count) { _, _ in
-                    withAnimation(.easeOut(duration: 0.25)) {
+                    isUserScrolledUp = false
+                    withAnimation(.easeOut(duration: 0.22)) {
                         proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
                     }
+                }
+
+                if isUserScrolledUp && activeMessages.count > 1 {
+                    Button {
+                        HapticManager.shared.impact(.light, enabled: settings.hapticsEnabled)
+                        isUserScrolledUp = false
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                            proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34)
+                            .liquidGlassCircle(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 10)
+                    .transition(.scale.combined(with: .opacity))
                 }
             }
         }
     }
 
-    // MARK: - Chat Actions & Streaming Orchestration
+    // MARK: - Chat Actions & 30Hz Coalesced Streaming Orchestration
 
     private func startNewChat() {
         stopGeneration()
@@ -432,6 +465,7 @@ struct RootContentView: View {
         temporaryMessages.removeAll()
         inputText = ""
         pendingAttachments.removeAll()
+        isUserScrolledUp = false
     }
 
     private func closeDrawer() {
@@ -462,7 +496,6 @@ struct RootContentView: View {
         let rawPrompt = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !rawPrompt.isEmpty || !pendingAttachments.isEmpty else { return }
 
-        // Extract document text context if files were attached
         var fullPromptText = rawPrompt
         var docNames: [String] = []
         var imageB64s: [String] = []
@@ -480,8 +513,8 @@ struct RootContentView: View {
 
         inputText = ""
         pendingAttachments.removeAll()
+        isUserScrolledUp = false
 
-        // Ensure active thread exists if not Temporary Chat
         let targetThread: ChatThread?
         if isTemporaryChat {
             targetThread = nil
@@ -582,7 +615,6 @@ struct RootContentView: View {
         isStreaming = true
         streamingMessageId = assistantMsg.id
 
-        // Build full conversation history payload
         let historySource = thread?.sortedMessages ?? temporaryMessages
         var requestMessages: [LLMRequestMessage] = [
             LLMRequestMessage(role: "system", text: settings.composeSystemPrompt(), imageBase64List: [])
@@ -603,6 +635,26 @@ struct RootContentView: View {
         let firstUserPrompt = historySource.first(where: { $0.role == .user })?.content ?? ""
 
         generationTask = Task {
+            // 30Hz UI coalescing buffer: batches high-speed SSE chunks into ~33ms frames
+            var pendingContent = ""
+            var pendingReasoning = ""
+            var lastFlushTime = Date.timeIntervalSinceReferenceDate
+
+            func flushBuffers(force: Bool = false) {
+                let now = Date.timeIntervalSinceReferenceDate
+                guard force || (now - lastFlushTime >= 0.033) else { return }
+                lastFlushTime = now
+                if !pendingReasoning.isEmpty {
+                    assistantMsg.reasoningContent += pendingReasoning
+                    assistantMsg.thinkingDurationSeconds = Date().timeIntervalSince(startTime)
+                    pendingReasoning = ""
+                }
+                if !pendingContent.isEmpty {
+                    assistantMsg.content += pendingContent
+                    pendingContent = ""
+                }
+            }
+
             do {
                 for try await delta in FreeLLMService.shared.streamCompletion(
                     messages: requestMessages,
@@ -616,26 +668,27 @@ struct RootContentView: View {
                     if Task.isCancelled { break }
                     switch delta {
                     case .reasoning(let thoughtChunk):
-                        assistantMsg.reasoningContent += thoughtChunk
-                        assistantMsg.thinkingDurationSeconds = Date().timeIntervalSince(startTime)
+                        pendingReasoning += thoughtChunk
                         HapticManager.shared.streamTick(enabled: settings.hapticsEnabled)
+                        flushBuffers()
 
                     case .content(let textChunk):
-                        assistantMsg.content += textChunk
+                        pendingContent += textChunk
                         HapticManager.shared.streamTick(enabled: settings.hapticsEnabled)
+                        flushBuffers()
 
                     case .finished:
-                        break
+                        flushBuffers(force: true)
                     }
                 }
 
+                flushBuffers(force: true)
                 isStreaming = false
                 streamingMessageId = nil
                 isServerReachable = true
                 HapticManager.shared.notify(.success, enabled: settings.hapticsEnabled)
                 try? modelContext.save()
 
-                // Auto-generate smart ChatGPT title on first exchange
                 if isFirstTurn, settings.autoGenerateTitles, let thread, !assistantMsg.content.isEmpty {
                     if let smartTitle = await FreeLLMService.shared.generateChatTitle(
                         firstUserMessage: firstUserPrompt,
@@ -649,6 +702,7 @@ struct RootContentView: View {
                     }
                 }
             } catch {
+                flushBuffers(force: true)
                 isStreaming = false
                 streamingMessageId = nil
                 if !Task.isCancelled {

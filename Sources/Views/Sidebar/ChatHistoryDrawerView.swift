@@ -169,9 +169,9 @@ struct ChatHistoryDrawerView: View {
                             .foregroundStyle(.primary)
                         HStack(spacing: 5) {
                             Circle()
-                                .fill((isServerReachable || settings.isCloudFreeMode) ? Color.green : Color.orange)
+                                .fill((isServerReachable || !settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ? Color.green : Color.orange)
                                 .frame(width: 7, height: 7)
-                            Text(settings.isCloudFreeMode ? "Cloud FREE • Attivo" : (isServerReachable ? "Server Connesso" : "Configura endpoint"))
+                            Text(isServerReachable ? "FreeLLMAPI • Connesso" : (!settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "FreeLLMAPI • Chiave Configurata" : "Configura endpoint / key"))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }

@@ -9,33 +9,46 @@ struct ModelPickerSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var selectedCategory: ModelCategory? = nil
-    @State private var onlyZeroKey = false
+    @State private var onlyFeatured = false
+    @State private var onlyVision = false
+    @State private var onlyTools = false
+    @State private var onlyAudio = false
     @State private var customModelInput = ""
     @State private var isRefreshing = false
 
+    private var recentModels: [AIModelInfo] {
+        settings.recentModelIds.compactMap { recentId in
+            models.first(where: { $0.id.lowercased() == recentId.lowercased() })
+        }
+    }
+
+    private var isUnfiltered: Bool {
+        selectedCategory == nil && !onlyFeatured && !onlyVision && !onlyTools && !onlyAudio &&
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var filteredModels: [AIModelInfo] {
-        models.filter { model in
-            if onlyZeroKey && !model.worksWithoutKey { return false }
-            let matchesCategory = (selectedCategory == nil || model.category == selectedCategory)
-            if !matchesCategory { return false }
-            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return models.filter { model in
+            if onlyFeatured && !model.isFeatured { return false }
+            if onlyVision && !model.supportsVision { return false }
+            if onlyTools && !model.supportsTools { return false }
+            if onlyAudio && !model.supportsAudio { return false }
+            if let selectedCategory, model.category != selectedCategory { return false }
             if q.isEmpty { return true }
-            return model.name.lowercased().contains(q) ||
-                   model.id.lowercased().contains(q) ||
-                   model.description.lowercased().contains(q) ||
-                   model.provider.lowercased().contains(q)
+            return model.searchIndex.contains(q)
         }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    // Free Models Status Banner
+                LazyVStack(alignment: .leading, spacing: 16, pinnedViews: []) {
+                    // FreeLLMAPI Catalog Status Banner
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.seal.fill")
                             .foregroundStyle(.green)
-                        Text("\(models.count) modelli FREE • Tutti compatibili Zero-Key & Free Key")
+                        Text("\(models.count) modelli FreeLLMAPI ($0) • Catalogo Completo")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -45,22 +58,46 @@ struct ModelPickerSheetView: View {
                     .liquidGlassCapsule(interactive: false, tint: .green)
                     .padding(.horizontal)
 
-                    // Category & Zero-Key Filter Pills
+                    // Category & Capability Filter Pills
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             filterPill(
                                 title: "Tutti (\(models.count))",
-                                isActive: selectedCategory == nil && !onlyZeroKey
+                                isActive: selectedCategory == nil && !onlyFeatured && !onlyVision && !onlyTools && !onlyAudio
                             ) {
                                 selectedCategory = nil
-                                onlyZeroKey = false
+                                onlyFeatured = false
+                                onlyVision = false
+                                onlyTools = false
+                                onlyAudio = false
                             }
 
                             filterPill(
-                                title: "Senza Key (\(models.filter(\.worksWithoutKey).count))",
-                                isActive: onlyZeroKey
+                                title: "In Evidenza (\(models.filter(\.isFeatured).count))",
+                                isActive: onlyFeatured
                             ) {
-                                onlyZeroKey.toggle()
+                                onlyFeatured.toggle()
+                            }
+
+                            filterPill(
+                                title: "Vision",
+                                isActive: onlyVision
+                            ) {
+                                onlyVision.toggle()
+                            }
+
+                            filterPill(
+                                title: "Tools",
+                                isActive: onlyTools
+                            ) {
+                                onlyTools.toggle()
+                            }
+
+                            filterPill(
+                                title: "Audio",
+                                isActive: onlyAudio
+                            ) {
+                                onlyAudio.toggle()
                             }
 
                             ForEach(ModelCategory.allCases, id: \.self) { cat in
@@ -85,7 +122,7 @@ struct ModelPickerSheetView: View {
                             .foregroundStyle(.secondary)
 
                         HStack(spacing: 8) {
-                            TextField("es. openai, qwen-coder, searchgpt, openrouter/free...", text: $customModelInput)
+                            TextField("es. gemini-3.8-flash, glm-5.3:free, gpt-5.6-luna...", text: $customModelInput)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .font(.subheadline.monospaced())
@@ -113,31 +150,52 @@ struct ModelPickerSheetView: View {
                     }
                     .padding(.horizontal)
 
+                    // Recently Used Models Quick Section
+                    if isUnfiltered && recentModels.count > 1 {
+                        Text("Recenti")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal)
+                            .padding(.top, 4)
+
+                        ForEach(recentModels) { model in
+                            modelRow(model)
+                                .padding(.horizontal)
+                        }
+                    }
+
                     // Categorized Model Cards
                     ForEach(ModelCategory.allCases, id: \.self) { category in
                         let catModels = filteredModels.filter { $0.category == category }
                         if !catModels.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(category.rawValue)
-                                    .font(.footnote.weight(.bold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal)
-
-                                VStack(spacing: 10) {
-                                    ForEach(catModels) { model in
-                                        modelRow(model)
-                                    }
-                                }
+                            Text("\(category.rawValue) (\(catModels.count))")
+                                .font(.footnote.weight(.bold))
+                                .foregroundStyle(.secondary)
                                 .padding(.horizontal)
+                                .padding(.top, 4)
+
+                            ForEach(catModels) { model in
+                                modelRow(model)
+                                    .padding(.horizontal)
                             }
                         }
+                    }
+
+                    if filteredModels.isEmpty {
+                        VStack(spacing: 8) {
+                            Text("Nessun modello corrisponde ai filtri")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 40)
                     }
                 }
                 .padding(.vertical, 12)
             }
             .background(AuroraGlassBackdrop(style: settings.glassBackdropStyle))
-            .searchable(text: $searchText, prompt: "Cerca modello AI FREE...")
-            .navigationTitle("Modelli FREE 2026")
+            .searchable(text: $searchText, prompt: "Cerca tra \(models.count) modelli FreeLLMAPI...")
+            .navigationTitle("Catalogo FreeLLMAPI")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -198,14 +256,21 @@ struct ModelPickerSheetView: View {
                         Text(model.name)
                             .font(.headline)
                             .foregroundStyle(.primary)
+                            .lineLimit(1)
 
-                        badge(model.worksWithoutKey ? "ZERO-KEY" : "FREE", tint: model.worksWithoutKey ? .green : .teal)
+                        badge("$0 FREE", tint: .green)
 
+                        if model.supportsTools {
+                            badge("Tools", tint: .orange)
+                        }
                         if model.supportsReasoning {
                             badge("Reasoning", tint: .purple)
                         }
                         if model.supportsVision {
                             badge("Vision", tint: .blue)
+                        }
+                        if model.supportsAudio {
+                            badge("Audio", tint: .pink)
                         }
                     }
 
@@ -215,13 +280,18 @@ struct ModelPickerSheetView: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Text(model.id)
                             .font(.caption2.monospaced())
                             .foregroundStyle(.tertiary)
-                        Text("• \(model.contextWindow)")
+                            .lineLimit(1)
+                        Text("• \(model.provider)")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                        Text("• \(model.contextWindow)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
                     }
                 }
 

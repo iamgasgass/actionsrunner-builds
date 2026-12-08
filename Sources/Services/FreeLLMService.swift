@@ -3,6 +3,7 @@ import Foundation
 enum LLMServiceError: LocalizedError {
     case invalidURL(String)
     case httpError(statusCode: Int, message: String)
+    case unreachableLocalhost
     case emptyResponse
     case cancelled
 
@@ -10,16 +11,21 @@ enum LLMServiceError: LocalizedError {
         switch self {
         case .invalidURL(let url):
             return "URL endpoint non valido: \(url). Verifica l'indirizzo nelle Impostazioni."
+        case .unreachableLocalhost:
+            return "Impossibile raggiungere localhost:3001. Su iPhone fisico 'localhost' punta al telefono stesso: inserisci l'IP Wi-Fi del tuo Mac (es. http://192.168.1.x:3001/v1) oppure seleziona un preset cloud (OpenRouter, Google AI Studio, Groq) nelle Impostazioni."
         case .httpError(let code, let message):
             if code == 429 {
-                return "Server gratuito momentaneamente occupato (HTTP 429). Riprova tra qualche secondo oppure inserisci una API Key gratuita nelle Impostazioni."
+                return "Limite rate-limit raggiunto (HTTP 429). Il router FreeLLMAPI o il provider riproverà a breve; puoi anche cambiare modello nel selettore."
             }
             if code == 402 {
-                return "Limite token del piano gratuito raggiunto (HTTP 402). Abbassa Max Token Risposta a 2.048 nelle Impostazioni o usa un modello :free."
+                return "Limite token del piano gratuito raggiunto (HTTP 402). Abbassa Max Token Risposta a 2.048 nelle Impostazioni o scegli un altro modello FREE."
+            }
+            if code == 401 || code == 403 {
+                return "Autenticazione richiesta (HTTP \(code)). Inserisci la tua chiave FreeLLMAPI o la API key gratuita del provider nelle Impostazioni."
             }
             return "Errore server (HTTP \(code)): \(message)"
         case .emptyResponse:
-            return "Il modello ha restituito una risposta vuota. Prova un altro modello FREE."
+            return "Il modello ha restituito una risposta vuota. Prova un altro modello del catalogo FreeLLMAPI."
         case .cancelled:
             return "Generazione interrotta."
         }
@@ -41,12 +47,25 @@ struct LLMRequestMessage: Sendable {
 @MainActor
 final class FreeLLMService {
     static let shared = FreeLLMService()
-    private init() {}
+
+    private let session: URLSession
+
+    private init() {
+        let config = URLSessionConfiguration.default
+        config.waitsForConnectivity = false
+        config.httpMaximumConnectionsPerHost = 6
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpAdditionalHeaders = [
+            "HTTP-Referer": "https://freellmapi.co",
+            "X-Title": "LiquidGPT iOS"
+        ]
+        self.session = URLSession(configuration: config)
+    }
 
     func normalizedBaseURL(from raw: String) -> String {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            trimmed = AppSettings.defaultCloudEndpoint
+            trimmed = AppSettings.defaultRouterEndpoint
         }
         while trimmed.hasSuffix("/") {
             trimmed.removeLast()
@@ -61,7 +80,7 @@ final class FreeLLMService {
         }
 
         let lower = trimmed.lowercased()
-        if lower.contains("pollinations.ai") || lower.contains("/openai") || lower.contains("inference.ai.azure.com") {
+        if lower.contains("/openai") || lower.contains("inference.ai.azure.com") {
             return trimmed
         }
         if !lower.hasSuffix("/v1") {
@@ -78,115 +97,21 @@ final class FreeLLMService {
         return base
     }
 
-    /// Resolves any selected model ID to a guaranteed-valid ID for the active endpoint
-    private nonisolated static func resolveModelID(_ modelId: String, forEndpoint urlString: String) -> String {
-        let lowerURL = urlString.lowercased()
-        let lowerModel = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-
-        if lowerURL.contains("pollinations.ai") {
-            // Exact valid IDs on Pollinations Classic API
-            let validPollinationsIDs: Set<String> = [
-                "openai", "openai-fast", "openai-large", "openai-reasoning",
-                "qwen-coder", "deepseek", "gemini", "searchgpt",
-                "mistral", "roblox-rp", "phi", "bidara", "unity"
-            ]
-            if validPollinationsIDs.contains(lowerModel) {
-                return lowerModel
-            }
-            if lowerModel.contains("search") {
-                return "searchgpt"
-            }
-            if lowerModel.contains("coder") || lowerModel.contains("qwen") || lowerModel.contains("devstral") || lowerModel.contains("codestral") || lowerModel.contains("north-mini-code") {
-                return "qwen-coder"
-            }
-            if lowerModel.contains("r1") || lowerModel.contains("deepseek") {
-                return "deepseek"
-            }
-            if lowerModel.contains("o3") || lowerModel.contains("o4") || lowerModel.contains("qwq") || lowerModel.contains("reason") || lowerModel.contains("inkling") {
-                return "openai-reasoning"
-            }
-            if lowerModel.contains("fast") || lowerModel.contains("nano") || lowerModel.contains("mini") || lowerModel.contains("haiku") {
-                return "openai-fast"
-            }
-            if lowerModel.contains("large") || lowerModel.contains("4.1") || lowerModel.contains("pro") || lowerModel.contains("sonnet") {
-                return "openai-large"
-            }
-            if lowerModel.contains("mistral") {
-                return "mistral"
-            }
-            if lowerModel.contains("llama") || lowerModel.contains("gemma") {
-                return "roblox-rp"
-            }
-            if lowerModel.contains("phi") {
-                return "phi"
-            }
-            if lowerModel.contains("gemini") {
-                return "gemini"
-            }
-            if lowerModel.contains("bidara") {
-                return "bidara"
-            }
-            if lowerModel.contains("unity") {
-                return "unity"
-            }
-            return "openai"
-        }
-
-        if lowerURL.contains("openrouter.ai") {
-            if lowerModel == "openrouter/free" || lowerModel.hasSuffix(":free") {
-                return modelId
-            }
-            if lowerModel.contains("coder") || lowerModel.contains("qwen") || lowerModel.contains("code") {
-                return "cohere/north-mini-code:free"
-            }
-            if lowerModel.contains("r1") {
-                return "deepseek/deepseek-r1:free"
-            }
-            if lowerModel.contains("deepseek") {
-                return "deepseek/deepseek-chat-v3-0324:free"
-            }
-            if lowerModel.contains("llama") {
-                return "meta-llama/llama-3.3-70b-instruct:free"
-            }
-            if lowerModel.contains("gemini") {
-                return "google/gemini-2.0-flash-exp:free"
-            }
-            if lowerModel.contains("mistral") || lowerModel.contains("devstral") {
-                return "mistralai/mistral-small-3.1-24b-instruct:free"
-            }
-            return "openrouter/free"
-        }
-
-        if lowerURL.contains("groq.com") {
-            if lowerModel.contains("coder") || lowerModel.contains("qwen") {
-                return "qwen-qwq-32b"
-            }
-            if lowerModel.contains("r1") || lowerModel.contains("deepseek") {
-                return "deepseek-r1-distill-llama-70b"
-            }
-            if lowerModel.contains("fast") || lowerModel.contains("8b") || lowerModel.contains("mini") {
-                return "llama-3.1-8b-instant"
-            }
-            return "llama-3.3-70b-versatile"
-        }
-
-        if lowerURL.contains("generativelanguage.googleapis.com") {
-            if lowerModel.contains("pro") || lowerModel.contains("large") {
-                return "gemini-2.5-pro"
-            }
-            return "gemini-2.5-flash"
-        }
-
-        return modelId
-    }
-
     private nonisolated static func effectiveMaxTokens(_ requested: Int, forEndpoint urlString: String) -> Int {
         let lowerURL = urlString.lowercased()
         if lowerURL.contains("openrouter.ai") {
-            // OpenRouter free accounts enforce a strict <= 4000 token budget per request
             return min(max(256, requested), 3600)
         }
         return requested
+    }
+
+    private nonisolated static func mapNetworkError(_ error: Error, endpoint: String) -> Error {
+        if let urlErr = error as? URLError,
+           (urlErr.code == .cannotConnectToHost || urlErr.code == .timedOut || urlErr.code == .cannotFindHost),
+           (endpoint.lowercased().contains("localhost") || endpoint.contains("127.0.0.1")) {
+            return LLMServiceError.unreachableLocalhost
+        }
+        return error
     }
 
     // MARK: - Fetch Models
@@ -196,16 +121,8 @@ final class FreeLLMService {
         let root = rootURLWithoutV1(from: rawURL)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        var candidateEndpoints = [
-            "\(base)/models",
-            "\(root)/models"
-        ]
-        if base.lowercased().contains("pollinations.ai") {
-            candidateEndpoints = ["https://text.pollinations.ai/models", AppSettings.freeModelsCatalogURL]
-        }
-
         var uniqueEndpoints: [String] = []
-        for ep in candidateEndpoints where !uniqueEndpoints.contains(ep) {
+        for ep in ["\(base)/models", "\(root)/models"] where !uniqueEndpoints.contains(ep) {
             uniqueEndpoints.append(ep)
         }
 
@@ -221,15 +138,15 @@ final class FreeLLMService {
 
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
-            request.timeoutInterval = 12
+            request.timeoutInterval = 10
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            if !key.isEmpty && !endpoint.contains("freellmapi.co") && !endpoint.contains("pollinations.ai") {
+            if !key.isEmpty {
                 request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             }
 
             do {
                 let start = Date()
-                let (data, response) = try await URLSession.shared.data(for: request)
+                let (data, response) = try await session.data(for: request)
                 let latency = max(1, Int(Date().timeIntervalSince(start) * 1000))
 
                 guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
@@ -242,21 +159,19 @@ final class FreeLLMService {
                 let ids = Self.parseModelIDs(from: data)
                 fetchedIds.append(contentsOf: ids)
             } catch {
-                lastError = error
+                lastError = Self.mapNetworkError(error, endpoint: endpoint)
             }
         }
 
-        // Start with curated 2026 FREE catalog at the top so verified models are immediately accessible
-        var merged: [AIModelInfo] = AIModelInfo.curatedCatalog
+        // Load full 436-model catalog asynchronously off-main-thread
+        var merged = await AIModelInfo.loadFullCatalogAsync()
         var seen = Set(merged.map { $0.id.lowercased() })
 
         for id in fetchedIds where !id.isEmpty {
             let lower = id.lowercased()
-            // Skip deprecated models
-            if lower.contains("claude-hybridspace") { continue }
             if !seen.contains(lower) {
                 seen.insert(lower)
-                merged.append(AIModelInfo.infer(from: id))
+                merged.insert(AIModelInfo.infer(from: id), at: 0)
             }
         }
 
@@ -271,7 +186,7 @@ final class FreeLLMService {
         throw lastError
     }
 
-    // MARK: - Stream Chat Completions with Automatic Retry (429) & Fallback (402/404/405)
+    // MARK: - Stream Chat Completions with Automatic Retry (429) & Fallback
 
     func streamCompletion(
         messages: [LLMRequestMessage],
@@ -285,23 +200,13 @@ final class FreeLLMService {
         let base = normalizedBaseURL(from: rawURL)
         let root = rootURLWithoutV1(from: rawURL)
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeSession = self.session
 
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    var candidateURLs: [String] = []
-                    if base.lowercased().contains("freellmapi.co") {
-                        candidateURLs = ["\(AppSettings.defaultCloudEndpoint)/chat/completions"]
-                    } else {
-                        candidateURLs = [
-                            "\(base)/chat/completions",
-                            "\(root)/chat/completions",
-                            "\(AppSettings.defaultCloudEndpoint)/chat/completions"
-                        ]
-                    }
-
                     var uniqueCandidateURLs: [String] = []
-                    for u in candidateURLs where !uniqueCandidateURLs.contains(u) {
+                    for u in ["\(base)/chat/completions", "\(root)/chat/completions"] where !uniqueCandidateURLs.contains(u) {
                         uniqueCandidateURLs.append(u)
                     }
 
@@ -334,7 +239,7 @@ final class FreeLLMService {
                         guard let url = URL(string: urlString) else {
                             throw LLMServiceError.invalidURL(urlString)
                         }
-                        let effectiveModel = overrideModel ?? Self.resolveModelID(modelId, forEndpoint: urlString)
+                        let effectiveModel = overrideModel ?? modelId
                         let safeTokens = overrideTokens ?? Self.effectiveMaxTokens(maxTokens, forEndpoint: urlString)
 
                         let body: [String: Any] = [
@@ -364,18 +269,23 @@ final class FreeLLMService {
                             for attempt in 0..<3 {
                                 if Task.isCancelled { throw LLMServiceError.cancelled }
                                 let req = try buildRequest(for: candidate, useStream: false)
-                                let (data, response) = try await URLSession.shared.data(for: req)
+                                let data: Data
+                                let response: URLResponse
+                                do {
+                                    (data, response) = try await activeSession.data(for: req)
+                                } catch {
+                                    throw Self.mapNetworkError(error, endpoint: candidate)
+                                }
                                 guard let http = response as? HTTPURLResponse else { continue }
 
                                 if http.statusCode == 429 && attempt < 2 {
-                                    try await Task.sleep(nanoseconds: UInt64((attempt + 1) * 2_500_000_000))
+                                    try await Task.sleep(nanoseconds: UInt64((attempt + 1) * 2_000_000_000))
                                     continue
                                 }
 
                                 if (http.statusCode == 402 || http.statusCode == 404) && candidate.lowercased().contains("openrouter.ai") {
-                                    // Retry automatically with openrouter/free & 2048 tokens
                                     let safeReq = try buildRequest(for: candidate, useStream: false, overrideModel: "openrouter/free", overrideTokens: 2048)
-                                    let (safeData, safeResp) = try await URLSession.shared.data(for: safeReq)
+                                    let (safeData, safeResp) = try await activeSession.data(for: safeReq)
                                     if let safeHTTP = safeResp as? HTTPURLResponse, (200...299).contains(safeHTTP.statusCode) {
                                         let parsed = Self.extractFullContent(from: safeData)
                                         if !parsed.reasoning.isEmpty { continuation.yield(.reasoning(parsed.reasoning)) }
@@ -388,7 +298,7 @@ final class FreeLLMService {
                                     }
                                 }
 
-                                if http.statusCode == 404 || http.statusCode == 405 {
+                                if (http.statusCode == 404 || http.statusCode == 405), candidate != uniqueCandidateURLs.last {
                                     lastErr = LLMServiceError.httpError(statusCode: http.statusCode, message: "Endpoint non disponibile")
                                     break
                                 }
@@ -420,17 +330,23 @@ final class FreeLLMService {
                         for attempt in 0..<3 {
                             if Task.isCancelled { throw LLMServiceError.cancelled }
                             let req = try buildRequest(for: candidate, useStream: true)
-                            let (bytes, response) = try await URLSession.shared.bytes(for: req)
+                            let bytes: URLSession.AsyncBytes
+                            let response: URLResponse
+                            do {
+                                (bytes, response) = try await activeSession.bytes(for: req)
+                            } catch {
+                                throw Self.mapNetworkError(error, endpoint: candidate)
+                            }
                             guard let http = response as? HTTPURLResponse else { continue }
 
                             if http.statusCode == 429 && attempt < 2 {
-                                try await Task.sleep(nanoseconds: UInt64((attempt + 1) * 2_500_000_000))
+                                try await Task.sleep(nanoseconds: UInt64((attempt + 1) * 2_000_000_000))
                                 continue
                             }
 
                             if (http.statusCode == 402 || http.statusCode == 404) && candidate.lowercased().contains("openrouter.ai") {
                                 let safeReq = try buildRequest(for: candidate, useStream: true, overrideModel: "openrouter/free", overrideTokens: 2048)
-                                let (safeBytes, safeResp) = try await URLSession.shared.bytes(for: safeReq)
+                                let (safeBytes, safeResp) = try await activeSession.bytes(for: safeReq)
                                 if let safeHTTP = safeResp as? HTTPURLResponse {
                                     activeBytes = safeBytes
                                     activeResponse = safeHTTP
@@ -567,16 +483,6 @@ final class FreeLLMService {
         baseURL: String,
         apiKey: String
     ) async -> String? {
-        // On Zero-Key Pollinations Classic API, generate instant local title to avoid hitting the 1-request-per-IP 429 rate limit
-        if baseURL.lowercased().contains("pollinations.ai") && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let words = firstUserMessage
-                .replacingOccurrences(of: "\n", with: " ")
-                .split(separator: " ")
-                .prefix(5)
-            let localTitle = words.joined(separator: " ").trimmingCharacters(in: .punctuationCharacters)
-            return localTitle.isEmpty ? nil : String(localTitle.prefix(40))
-        }
-
         let prompt = """
         Genera un titolo brevissimo (massimo 4 parole, senza virgolette, senza punteggiatura finale) nella stessa lingua di questa conversazione:
         Utente: \(String(firstUserMessage.prefix(300)))

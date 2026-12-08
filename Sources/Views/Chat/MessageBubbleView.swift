@@ -4,8 +4,10 @@ struct MessageBubbleView: View {
     let message: ChatMessage
     let isStreaming: Bool
     let availableModels: [AIModelInfo]
+    let settings: AppSettings
     let onRegenerate: (String?) -> Void
     let onEditUserMessage: (String) -> Void
+    let onSaveContext: () -> Void
     let onOpenCanvas: (String, String) -> Void
 
     @State private var isReasoningExpanded = false
@@ -30,7 +32,6 @@ struct MessageBubbleView: View {
             Spacer(minLength: 48)
 
             VStack(alignment: .trailing, spacing: 8) {
-                // Attached images preview
                 if !message.imageBase64List.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -52,7 +53,6 @@ struct MessageBubbleView: View {
                     }
                 }
 
-                // Attached document chips
                 if !message.attachmentNames.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(message.attachmentNames, id: \.self) { name in
@@ -105,7 +105,7 @@ struct MessageBubbleView: View {
                         .contextMenu {
                             Button {
                                 UIPasteboard.general.string = message.content
-                                HapticManager.shared.impact(.light)
+                                HapticManager.shared.impact(.light, enabled: settings.hapticsEnabled)
                             } label: {
                                 Label("Copia testo", systemImage: "doc.on.doc")
                             }
@@ -128,7 +128,6 @@ struct MessageBubbleView: View {
     private var assistantMessageView: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 11) {
-                // Assistant circular Liquid Glass badge
                 ZStack {
                     Circle()
                         .frame(width: 28, height: 28)
@@ -138,12 +137,10 @@ struct MessageBubbleView: View {
                 .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    // Reasoning / Thinking Accordion (o1/o3/DeepSeek-R1 style)
                     if !message.reasoningContent.isEmpty {
                         reasoningAccordion
                     }
 
-                    // Main Content or Error State
                     if message.isError {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
@@ -173,7 +170,6 @@ struct MessageBubbleView: View {
                         )
                     }
 
-                    // Action Bar (when finished)
                     if !isStreaming && !message.content.isEmpty {
                         actionButtonsRow
                             .padding(.top, 2)
@@ -227,7 +223,7 @@ struct MessageBubbleView: View {
             // Copy
             Button {
                 UIPasteboard.general.string = message.content
-                HapticManager.shared.impact(.light)
+                HapticManager.shared.impact(.light, enabled: settings.hapticsEnabled)
                 withAnimation { copied = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
                     withAnimation { copied = false }
@@ -238,14 +234,19 @@ struct MessageBubbleView: View {
                     .foregroundStyle(copied ? Color.accentColor : .secondary)
             }
 
-            // Read Aloud (TTS)
+            // Read Aloud (TTS with user voice & speech rate settings)
             let isSpeakingThis = speech.isSpeaking && speech.speakingMessageId == message.id
             Button {
-                HapticManager.shared.impact(.light)
+                HapticManager.shared.impact(.light, enabled: settings.hapticsEnabled)
                 if isSpeakingThis {
                     speech.stopSpeaking()
                 } else {
-                    speech.speak(text: message.content, messageId: message.id)
+                    speech.speak(
+                        text: message.content,
+                        messageId: message.id,
+                        voiceIdentifier: settings.voiceIdentifier,
+                        rate: settings.speechRate
+                    )
                 }
             } label: {
                 Image(systemName: isSpeakingThis ? "stop.circle.fill" : "speaker.wave.2")
@@ -253,7 +254,7 @@ struct MessageBubbleView: View {
                     .foregroundStyle(isSpeakingThis ? Color.accentColor : .secondary)
             }
 
-            // Regenerate (with model switcher menu)
+            // Regenerate (with quick model switcher)
             Menu {
                 Button {
                     onRegenerate(nil)
@@ -280,8 +281,9 @@ struct MessageBubbleView: View {
 
             // Thumbs Up
             Button {
-                HapticManager.shared.selection()
+                HapticManager.shared.selection(enabled: settings.hapticsEnabled)
                 message.feedback = (message.feedback == .positive) ? nil : .positive
+                onSaveContext()
             } label: {
                 Image(systemName: message.feedback == .positive ? "hand.thumbsup.fill" : "hand.thumbsup")
                     .font(.system(size: 13.5, weight: .medium))
@@ -290,8 +292,9 @@ struct MessageBubbleView: View {
 
             // Thumbs Down
             Button {
-                HapticManager.shared.selection()
+                HapticManager.shared.selection(enabled: settings.hapticsEnabled)
                 message.feedback = (message.feedback == .negative) ? nil : .negative
+                onSaveContext()
             } label: {
                 Image(systemName: message.feedback == .negative ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                     .font(.system(size: 13.5, weight: .medium))

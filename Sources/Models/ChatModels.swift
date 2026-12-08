@@ -20,7 +20,7 @@ final class ChatThread {
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
     var isPinned: Bool = false
-    var modelId: String = "openai"
+    var modelId: String = "gemini-3.8-flash"
 
     @Relationship(deleteRule: .cascade, inverse: \ChatMessage.thread)
     var messages: [ChatMessage] = []
@@ -31,7 +31,7 @@ final class ChatThread {
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         isPinned: Bool = false,
-        modelId: String = "openai"
+        modelId: String = "gemini-3.8-flash"
     ) {
         self.id = id
         self.title = title
@@ -104,8 +104,8 @@ enum ModelCategory: String, CaseIterable, Codable, Sendable {
     case coding = "Coding & Artifacts"
     case flagship = "Flagship"
     case reasoning = "Ragionamento"
-    case fast = "Veloci & Web"
-    case openSource = "Open Source"
+    case multimodal = "Multimodale & Audio"
+    case openSource = "Open Source & Search"
 }
 
 struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
@@ -114,323 +114,176 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
     let provider: String
     let category: ModelCategory
     let description: String
+    let contextWindow: String
     let supportsVision: Bool
     let supportsReasoning: Bool
-    let contextWindow: String
-    let isFree: Bool
-    let worksWithoutKey: Bool
+    let supportsTools: Bool
+    let supportsAudio: Bool
+    let isFeatured: Bool
+    let searchIndex: String
 
-    static let curatedCatalog: [AIModelInfo] = [
-        // Top Coding & Artifacts FREE Models (Late 2026 Verified)
+    enum CodingKeys: String, CodingKey {
+        case id, name, provider, category, description, contextWindow
+        case supportsVision, supportsReasoning, supportsTools, supportsAudio, isFeatured
+    }
+
+    init(
+        id: String,
+        name: String,
+        provider: String,
+        category: ModelCategory,
+        description: String,
+        contextWindow: String,
+        supportsVision: Bool = false,
+        supportsReasoning: Bool = false,
+        supportsTools: Bool = false,
+        supportsAudio: Bool = false,
+        isFeatured: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.provider = provider
+        self.category = category
+        self.description = description
+        self.contextWindow = contextWindow
+        self.supportsVision = supportsVision
+        self.supportsReasoning = supportsReasoning
+        self.supportsTools = supportsTools
+        self.supportsAudio = supportsAudio
+        self.isFeatured = isFeatured
+        self.searchIndex = "\(name) \(id) \(provider) \(description)".lowercased()
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try c.decode(String.self, forKey: .id)
+        let name = try c.decode(String.self, forKey: .name)
+        let provider = try c.decode(String.self, forKey: .provider)
+        let rawCat = try c.decode(String.self, forKey: .category)
+        let category: ModelCategory
+        switch rawCat {
+        case "coding", ModelCategory.coding.rawValue:
+            category = .coding
+        case "flagship", ModelCategory.flagship.rawValue:
+            category = .flagship
+        case "reasoning", ModelCategory.reasoning.rawValue:
+            category = .reasoning
+        case "multimodal", ModelCategory.multimodal.rawValue:
+            category = .multimodal
+        default:
+            category = .openSource
+        }
+        let description = try c.decode(String.self, forKey: .description)
+        let contextWindow = try c.decodeIfPresent(String.self, forKey: .contextWindow) ?? "131K"
+        let supportsVision = try c.decodeIfPresent(Bool.self, forKey: .supportsVision) ?? false
+        let supportsReasoning = try c.decodeIfPresent(Bool.self, forKey: .supportsReasoning) ?? false
+        let supportsTools = try c.decodeIfPresent(Bool.self, forKey: .supportsTools) ?? false
+        let supportsAudio = try c.decodeIfPresent(Bool.self, forKey: .supportsAudio) ?? false
+        let isFeatured = try c.decodeIfPresent(Bool.self, forKey: .isFeatured) ?? false
+
+        self.init(
+            id: id,
+            name: name,
+            provider: provider,
+            category: category,
+            description: description,
+            contextWindow: contextWindow,
+            supportsVision: supportsVision,
+            supportsReasoning: supportsReasoning,
+            supportsTools: supportsTools,
+            supportsAudio: supportsAudio,
+            isFeatured: isFeatured
+        )
+    }
+
+    static let featuredFallback: [AIModelInfo] = [
         AIModelInfo(
-            id: "qwen-coder",
-            name: "Qwen 2.5 Coder 32B",
-            provider: "Alibaba • Zero-Key",
-            category: .coding,
-            description: "Top modello coding Zero-Key per SwiftUI, Python, TypeScript e Web Artifacts senza API key.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
+            id: "gemini-3.8-flash",
+            name: "Gemini 3.8 Flash",
+            provider: "Google AI Studio",
+            category: .flagship,
+            description: "Modello principale Google AI Studio con 1.0M di contesto, Vision e Tool calling.",
+            contextWindow: "1.0M",
+            supportsVision: true,
+            supportsTools: true,
+            isFeatured: true
         ),
         AIModelInfo(
-            id: "cohere/north-mini-code:free",
-            name: "Cohere North Mini Code",
-            provider: "Cohere • Free Key",
+            id: "north-mini-code-1-0",
+            name: "North Mini Code",
+            provider: "Cohere • 2 providers",
             category: .coding,
-            description: "Modello agentico 30B MoE specializzato in software engineering, CLI e refactoring multi-file.",
-            supportsVision: false,
-            supportsReasoning: false,
+            description: "Modello agentico Cohere North Mini Code specializzato in software engineering e Tools.",
             contextWindow: "256K",
-            isFree: true,
-            worksWithoutKey: false
+            supportsTools: true,
+            isFeatured: true
         ),
         AIModelInfo(
-            id: "qwen/qwen3.8-27b:free",
-            name: "Qwen3.8 27B Vision Code",
-            provider: "Alibaba • Free Key",
+            id: "glm-5.3:free",
+            name: "GLM 5.3",
+            provider: "Zhipu AI • 3 providers",
+            category: .flagship,
+            description: "Modello flagship Zhipu GLM 5.3 con contesto 1.0M e supporto function/tool calling.",
+            contextWindow: "1.0M",
+            supportsTools: true,
+            isFeatured: true
+        ),
+        AIModelInfo(
+            id: "deepseek/deepseek-v4-flash-0731free:free",
+            name: "DeepSeek V4 Flash",
+            provider: "DeepSeek • 3 providers",
             category: .coding,
-            description: "Coding multimodale di ultima generazione: analizza screenshot UI e genera codice completo.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "262K",
-            isFree: true,
-            worksWithoutKey: false
+            description: "DeepSeek V4 Flash con contesto 1.0M e supporto Tools per sviluppo e analisi.",
+            contextWindow: "1.0M",
+            supportsTools: true,
+            isFeatured: true
         ),
         AIModelInfo(
-            id: "mistralai/devstral-small:free",
-            name: "Devstral Small",
-            provider: "Mistral • Free Key",
-            category: .coding,
-            description: "Modello di sviluppo ottimizzato per analisi repository, bug-fixing e script.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: false
-        ),
-
-        // Flagship FREE Models
-        AIModelInfo(
-            id: "openai",
-            name: "GPT-5 Nano / GPT-4o",
-            provider: "OpenAI • Zero-Key",
-            category: .flagship,
-            description: "Modello principale gratuito per chat generalista, ragionamento e visione senza API key.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "openai-large",
-            name: "GPT-4.1",
-            provider: "OpenAI • Zero-Key",
-            category: .flagship,
-            description: "Modello di punta ad alta precisione con contesto 1M per progetti complessi e UI Vision.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "1M",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "deepseek",
-            name: "DeepSeek V3.1",
-            provider: "DeepSeek • Zero-Key",
-            category: .flagship,
-            description: "Modello generalista e full-stack di nuova generazione con risposte profonde e accurate.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "gemini",
-            name: "Gemini 2.5 Flash Lite",
-            provider: "Google • Zero-Key",
-            category: .flagship,
-            description: "Comprensione multimodale rapida e finestra di contesto estesa fino a 1M.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "1M",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "mistral",
-            name: "Mistral Small 3.2 (24B)",
-            provider: "Mistral • Zero-Key",
-            category: .flagship,
-            description: "Modello europeo multilingua con ottimo supporto per l'italiano e istruzioni strutturate.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "openrouter/free",
-            name: "OpenRouter Auto Free",
-            provider: "OpenRouter • Free Key",
-            category: .flagship,
-            description: "Router automatico che sceglie in tempo reale il miglior modello :free disponibile.",
-            supportsVision: true,
-            supportsReasoning: true,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: false
-        ),
-
-        // Reasoning FREE Models
-        AIModelInfo(
-            id: "openai-reasoning",
-            name: "OpenAI o4-mini",
-            provider: "OpenAI • Zero-Key",
+            id: "deepseek-ai/DeepSeek-V4-Pro",
+            name: "DeepSeek V4 Pro",
+            provider: "DeepSeek • 2 providers",
             category: .reasoning,
-            description: "Ragionamento logico avanzato step-by-step per algoritmi, matematica e debug.",
-            supportsVision: true,
+            description: "Modello di punta DeepSeek V4 Pro con contesto 1.0M per ragionamento e codice.",
+            contextWindow: "1.0M",
             supportsReasoning: true,
-            contextWindow: "200K",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "thinkingmachines/inkling:free",
-            name: "Thinking Machines Inkling",
-            provider: "Thinking Machines • Free Key",
-            category: .reasoning,
-            description: "Modello MoE multimodale con 1M di contesto per ragionamento profondo su intere codebase.",
-            supportsVision: true,
-            supportsReasoning: true,
-            contextWindow: "1M",
-            isFree: true,
-            worksWithoutKey: false
-        ),
-        AIModelInfo(
-            id: "deepseek/deepseek-r1:free",
-            name: "DeepSeek R1",
-            provider: "DeepSeek • Free Key",
-            category: .reasoning,
-            description: "Catena di pensiero visibile (<think>) per problemi algoritmici e scientifici.",
-            supportsVision: false,
-            supportsReasoning: true,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: false
-        ),
-        AIModelInfo(
-            id: "qwen/qwq-32b:free",
-            name: "Qwen QwQ 32B",
-            provider: "Alibaba • Free Key",
-            category: .reasoning,
-            description: "Modello open-weights focalizzato su deduzione logica e problem solving avanzato.",
-            supportsVision: false,
-            supportsReasoning: true,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: false
-        ),
-
-        // Fast & Web Search FREE Models
-        AIModelInfo(
-            id: "openai-fast",
-            name: "GPT-4.1 Nano",
-            provider: "OpenAI • Zero-Key",
-            category: .fast,
-            description: "Risposte istantanee a bassissima latenza per attività quotidiane e chat veloci.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "1M",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "searchgpt",
-            name: "SearchGPT (Web Live)",
-            provider: "Pollinations • Zero-Key",
-            category: .fast,
-            description: "Motore AI connesso al web per documentazione, librerie e notizie aggiornate in tempo reale.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "roblox-rp",
-            name: "Llama 3.1 8B Fast",
-            provider: "Meta • Zero-Key",
-            category: .fast,
-            description: "Conversazione leggera, fluida e ultra-reattiva senza chiave API.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "phi",
-            name: "Microsoft Phi-4",
-            provider: "Microsoft • Zero-Key",
-            category: .fast,
-            description: "Modello compatto ad alta efficienza per sintesi, logica e domande rapide.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "google/gemini-2.0-flash-exp:free",
-            name: "Gemini 2.0 Flash",
-            provider: "Google • Free Key",
-            category: .fast,
-            description: "Streaming ultra-rapido multimodale per analisi documenti e immagini su OpenRouter.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "1M",
-            isFree: true,
-            worksWithoutKey: false
-        ),
-
-        // Open Source & Specialized FREE Models
-        AIModelInfo(
-            id: "meta-llama/llama-3.3-70b-instruct:free",
-            name: "Llama 3.3 70B",
-            provider: "Meta • Free Key",
-            category: .openSource,
-            description: "Modello open-weights versatile e bilanciato per conversazioni naturali e analisi.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: false
-        ),
-        AIModelInfo(
-            id: "google/gemma-3-27b-it:free",
-            name: "Gemma 3 27B",
-            provider: "Google • Free Key",
-            category: .openSource,
-            description: "Modello aperto multimodale ad alte prestazioni con ottimo supporto multilingua.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: false
-        ),
-        AIModelInfo(
-            id: "bidara",
-            name: "NASA BIDARA",
-            provider: "NASA • Zero-Key",
-            category: .openSource,
-            description: "Assistente scientifico specializzato in ricerca, biologia e progettazione biomimetica.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
-        ),
-        AIModelInfo(
-            id: "unity",
-            name: "Unity Creative",
-            provider: "Pollinations • Zero-Key",
-            category: .openSource,
-            description: "Modello creativo per storytelling, brainstorming e scrittura libera senza key.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: true
+            isFeatured: true
         )
     ]
 
-    static func infer(from id: String) -> AIModelInfo {
-        if let existing = curatedCatalog.first(where: { $0.id.lowercased() == id.lowercased() }) {
-            return existing
+    /// Off-main-thread cached decoder for all 436 models in freellmapi_models.json
+    private static let catalogCache = CatalogCacheBox()
+
+    static func loadFullCatalogAsync() async -> [AIModelInfo] {
+        if let cached = await catalogCache.get() {
+            return cached
         }
+        let decoded: [AIModelInfo] = await Task.detached(priority: .userInitiated) {
+            guard let url = Bundle.main.url(forResource: "freellmapi_models", withExtension: "json"),
+                  let data = try? Data(contentsOf: url),
+                  let items = try? JSONDecoder().decode([AIModelInfo].self, from: data),
+                  !items.isEmpty else {
+                return featuredFallback
+            }
+            return items
+        }.value
+        await catalogCache.set(decoded)
+        return decoded
+    }
+
+    static func infer(from id: String) -> AIModelInfo {
         let lower = id.lowercased()
-        let isReasoning = lower.contains("r1") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4") || lower.contains("think") || lower.contains("qwq") || lower.contains("reason") || lower.contains("inkling")
-        let isVision = lower.contains("4o") || lower.contains("4.1") || lower.contains("vision") || lower.contains("gemini") || lower.contains("claude") || lower.contains("gemma-3") || lower.contains("vl") || lower.contains("qwen3.8")
-        let isCoding = lower.contains("coder") || lower.contains("codestral") || lower.contains("devstral") || lower.contains("code")
-        let isFast = lower.contains("mini") || lower.contains("flash") || lower.contains("haiku") || lower.contains("nano") || lower.contains("fast") || lower.contains("8b") || lower.contains("lite") || lower.contains("search")
+        let isReasoning = lower.contains("r1") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4") || lower.contains("think") || lower.contains("qwq") || lower.contains("reason") || lower.contains("reflection")
+        let isVision = lower.contains("4o") || lower.contains("4.1") || lower.contains("vision") || lower.contains("gemini") || lower.contains("gemma-3") || lower.contains("gemma-4") || lower.contains("vl") || lower.contains("ocr") || lower.contains("moondream") || lower.contains("omni")
+        let isCoding = lower.contains("coder") || lower.contains("codestral") || lower.contains("devstral") || lower.contains("code") || lower.contains("north-mini")
+        let isAudio = lower.contains("tts") || lower.contains("audio") || lower.contains("transcribe") || lower.contains("simba") || lower.contains("whisper") || lower.contains("live")
+        let isTools = lower.contains("gpt") || lower.contains("gemini") || lower.contains("glm") || lower.contains("qwen") || lower.contains("nemotron") || lower.contains("mistral")
 
         let category: ModelCategory
         if isCoding { category = .coding }
         else if isReasoning { category = .reasoning }
-        else if isFast { category = .fast }
-        else if lower.contains("gpt") || lower.contains("openai") || lower.contains("gemini") || lower.contains("deepseek") { category = .flagship }
+        else if isAudio || isVision { category = .multimodal }
+        else if lower.contains("gpt") || lower.contains("gemini") || lower.contains("deepseek") || lower.contains("glm-5") || lower.contains("minimax") { category = .flagship }
         else { category = .openSource }
-
-        let zeroKeyIDs: Set<String> = [
-            "openai", "openai-fast", "openai-large", "openai-reasoning",
-            "qwen-coder", "deepseek", "gemini", "searchgpt",
-            "mistral", "roblox-rp", "phi", "bidara", "unity"
-        ]
-        let isZeroKey = zeroKeyIDs.contains(lower)
 
         let displayName = id
             .replacingOccurrences(of: ":free", with: "")
@@ -442,18 +295,23 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
         return AIModelInfo(
             id: id,
             name: displayName,
-            provider: isZeroKey ? "Zero-Key Cloud" : "FREE Catalog",
+            provider: "FreeLLMAPI • Live",
             category: category,
-            description: isZeroKey
-                ? "Modello gratuito pronto all'uso senza API key."
-                : "Modello FREE sincronizzato (compatibile anche con fallback Zero-Key).",
+            description: "Modello sincronizzato dal router FreeLLMAPI ($0).",
+            contextWindow: "131K",
             supportsVision: isVision,
             supportsReasoning: isReasoning,
-            contextWindow: "128K",
-            isFree: true,
-            worksWithoutKey: isZeroKey
+            supportsTools: isTools,
+            supportsAudio: isAudio,
+            isFeatured: false
         )
     }
+}
+
+private actor CatalogCacheBox {
+    private var items: [AIModelInfo]?
+    func get() -> [AIModelInfo]? { items }
+    func set(_ newItems: [AIModelInfo]) { items = newItems }
 }
 
 struct PendingAttachment: Identifiable, Sendable {
@@ -548,7 +406,7 @@ struct PromptSuggestion: Identifiable, Sendable {
 @Observable
 @MainActor
 final class AppSettings {
-    static let defaultCloudEndpoint = "https://text.pollinations.ai/openai"
+    static let defaultRouterEndpoint = "http://localhost:3001/v1"
     static let freeModelsCatalogURL = "https://freellmapi.co/models"
 
     var baseURL: String {
@@ -558,7 +416,13 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(apiKey, forKey: "llm.apiKey") }
     }
     var selectedModelId: String {
-        didSet { UserDefaults.standard.set(selectedModelId, forKey: "llm.selectedModelId") }
+        didSet {
+            UserDefaults.standard.set(selectedModelId, forKey: "llm.selectedModelId")
+            recordRecentModel(selectedModelId)
+        }
+    }
+    var recentModelIds: [String] {
+        didSet { UserDefaults.standard.set(recentModelIds, forKey: "llm.recentModelIds") }
     }
     var temperature: Double {
         didSet { UserDefaults.standard.set(temperature, forKey: "llm.temperature") }
@@ -608,31 +472,26 @@ final class AppSettings {
 
     init() {
         let defaults = UserDefaults.standard
-        let savedBase = defaults.string(forKey: "llm.baseURL")
-        let legacyReadOnlyEndpoints = [
-            "http://localhost:3000/v1",
-            "https://freellmapi.co/v1",
-            "https://freellmapi.co",
-            "https://freellmapi.co/models"
-        ]
+        let savedBase = defaults.string(forKey: "llm.baseURL") ?? ""
+        let lowerBase = savedBase.lowercased()
+        let isLegacyEndpoint = savedBase.isEmpty ||
+            (lowerBase.hasSuffix("/openai") && lowerBase.contains("text.")) ||
+            lowerBase == "https://freellmapi.co/models"
+
         let initialBaseURL: String
-        if let savedBase, !savedBase.isEmpty, !legacyReadOnlyEndpoints.contains(savedBase.lowercased()) {
+        if !isLegacyEndpoint {
             initialBaseURL = savedBase
         } else {
-            initialBaseURL = Self.defaultCloudEndpoint
-            defaults.set(Self.defaultCloudEndpoint, forKey: "llm.baseURL")
+            initialBaseURL = Self.defaultRouterEndpoint
+            defaults.set(Self.defaultRouterEndpoint, forKey: "llm.baseURL")
         }
         self.baseURL = initialBaseURL
         self.apiKey = defaults.string(forKey: "llm.apiKey") ?? ""
 
-        let savedModel = defaults.string(forKey: "llm.selectedModelId") ?? "openai"
-        let deprecatedModels = ["gpt-4o", "claude-3-7-sonnet", "claude-hybridspace"]
-        if deprecatedModels.contains(savedModel.lowercased()) && initialBaseURL.lowercased().contains("pollinations.ai") {
-            self.selectedModelId = "openai"
-            defaults.set("openai", forKey: "llm.selectedModelId")
-        } else {
-            self.selectedModelId = savedModel
-        }
+        let savedModel = defaults.string(forKey: "llm.selectedModelId") ?? "gemini-3.8-flash"
+        let cleanModel = savedModel.isEmpty ? "gemini-3.8-flash" : savedModel
+        self.selectedModelId = cleanModel
+        self.recentModelIds = defaults.stringArray(forKey: "llm.recentModelIds") ?? [cleanModel]
 
         self.temperature = defaults.object(forKey: "llm.temperature") as? Double ?? 0.7
         self.maxTokens = defaults.object(forKey: "llm.maxTokens") as? Int ?? 2048
@@ -651,13 +510,17 @@ final class AppSettings {
         self.codingStudioMode = defaults.bool(forKey: "llm.codingStudioMode")
     }
 
-    var isZeroKeyPollinationsMode: Bool {
-        baseURL.lowercased().contains("pollinations.ai") && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var isCloudFreeMode: Bool {
-        let lower = baseURL.lowercased()
-        return lower.contains("pollinations.ai") || lower.contains("freellmapi.co") || lower.contains("openrouter.ai") || lower.contains("groq.com") || lower.contains("generativelanguage.googleapis.com")
+    private func recordRecentModel(_ id: String) {
+        let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        var updated = recentModelIds.filter { $0.lowercased() != clean.lowercased() }
+        updated.insert(clean, at: 0)
+        if updated.count > 5 {
+            updated = Array(updated.prefix(5))
+        }
+        if updated != recentModelIds {
+            recentModelIds = updated
+        }
     }
 
     var preferredColorScheme: ColorScheme? {

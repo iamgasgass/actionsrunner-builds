@@ -222,17 +222,21 @@ struct ComposerBarView: View {
         .onChange(of: selectedPhotoItems) { _, newItems in
             Task {
                 for item in newItems {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let uiImage = UIImage(data: data),
-                       let compressed = Self.compressImageForVision(uiImage) {
-                        attachments.append(
-                            PendingAttachment(
-                                kind: .image,
-                                fileName: "Foto.jpg",
-                                imageData: compressed,
-                                extractedText: nil
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        let compressed = await Task.detached(priority: .userInitiated) {
+                            guard let uiImage = UIImage(data: data) else { return nil as Data? }
+                            return Self.compressImageForVision(uiImage)
+                        }.value
+                        if let compressed {
+                            attachments.append(
+                                PendingAttachment(
+                                    kind: .image,
+                                    fileName: "Foto.jpg",
+                                    imageData: compressed,
+                                    extractedText: nil
+                                )
                             )
-                        )
+                        }
                     }
                 }
                 selectedPhotoItems.removeAll()
@@ -259,9 +263,14 @@ struct ComposerBarView: View {
             allowsMultipleSelection: true
         ) { result in
             if case .success(let urls) = result {
-                for url in urls {
-                    if let attachment = Self.extractDocumentAttachment(from: url) {
-                        attachments.append(attachment)
+                Task {
+                    for url in urls {
+                        let attachment = await Task.detached(priority: .userInitiated) {
+                            Self.extractDocumentAttachment(from: url)
+                        }.value
+                        if let attachment {
+                            attachments.append(attachment)
+                        }
                     }
                 }
             }

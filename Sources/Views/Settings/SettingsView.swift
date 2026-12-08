@@ -23,31 +23,32 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                // 1. FreeLLMAPI Server Section
+                // 1. FreeLLMAPI Server & Provider Section
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Endpoint Base URL")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        TextField("https://text.pollinations.ai/openai", text: Bindable(settings).baseURL)
+                        TextField("http://localhost:3001/v1", text: Bindable(settings).baseURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                             .font(.subheadline.monospaced())
                     }
 
-                    // Quick URL Presets
+                    // Quick URL Presets for FreeLLMAPI Router & Catalog Providers
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            presetButton("Cloud FREE (Zero Key)", url: "https://text.pollinations.ai/openai")
+                            presetButton("FreeLLMAPI (:3001)", url: "http://localhost:3001/v1")
                             presetButton("OpenRouter (:free)", url: "https://openrouter.ai/api/v1")
+                            presetButton("Google AI Studio", url: "https://generativelanguage.googleapis.com/v1beta/openai")
                             presetButton("Groq (Free)", url: "https://api.groq.com/openai/v1")
-                            presetButton("Gemini (Free)", url: "https://generativelanguage.googleapis.com/v1beta/openai")
-                            presetButton("Localhost :3000", url: "http://localhost:3000/v1")
+                            presetButton("NVIDIA NIM", url: "https://integrate.api.nvidia.com/v1")
+                            presetButton("Mistral (Free)", url: "https://api.mistral.ai/v1")
                         }
                     }
 
-                    SecureField("API Key (opzionale per freellmapi)", text: Bindable(settings).apiKey)
+                    SecureField("API Key (FreeLLMAPI unified key o provider key)", text: Bindable(settings).apiKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.subheadline.monospaced())
@@ -63,7 +64,7 @@ struct SettingsView: View {
                                 HapticManager.shared.notify(.error, enabled: settings.hapticsEnabled)
                             } else {
                                 isServerReachable = true
-                                connectionBanner = (true, "Connesso! \(result.count) modelli disponibili (\(result.latencyMs) ms)")
+                                connectionBanner = (true, "Connesso! \(result.count) modelli FreeLLMAPI disponibili (\(result.latencyMs) ms)")
                                 HapticManager.shared.notify(.success, enabled: settings.hapticsEnabled)
                             }
                         }
@@ -93,23 +94,23 @@ struct SettingsView: View {
                     Button {
                         showSetupGuide.toggle()
                     } label: {
-                        Label("Come avviare tashfeenahmed/freellmapi", systemImage: "questionmark.circle")
+                        Label("Come collegare FreeLLMAPI (freellmapi.co)", systemImage: "questionmark.circle")
                             .font(.subheadline)
                     }
 
                     if showSetupGuide {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("• Modalità Cloud (Default): usa https://freellmapi.co/v1 e sincronizza automaticamente i modelli da https://freellmapi.co/models senza avviare alcun server.")
-                            Text("• Modalità Self-Hosted (Opzionale): clona github.com/tashfeenahmed/freellmapi, avvialo con npm start e seleziona Localhost o Mac LAN.")
+                            Text("• Router Unificato FreeLLMAPI: avvia il router open-source di freellmapi.co sulla porta 3001 e inserisci http://IP-DEL-TUO-MAC:3001/v1 con la tua unified key.")
+                            Text("• Connessione Diretta da iPhone: seleziona uno dei preset sopra (Google AI Studio, OpenRouter :free, Groq, NVIDIA NIM, Mistral) e incolla la rispettiva chiave gratuita senza bisogno del Mac.")
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     }
                 } header: {
-                    Text("Server Modelli (FreeLLMAPI)")
+                    Text("Endpoint & Provider (FreeLLMAPI)")
                 }
 
-                // 2. Custom Instructions (ChatGPT Personalization)
+                // 2. Custom Instructions
                 Section {
                     Toggle("Abilita Istruzioni Personalizzate", isOn: Bindable(settings).customInstructionsEnabled)
 

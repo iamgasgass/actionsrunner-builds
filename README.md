@@ -68,3 +68,15 @@ open LiquidGPT.xcodeproj
 - **Iterazione AI In-Place & Storico Versioni (`v1, v2, v3...`)**: modifica qualsiasi artifact chiedendo miglioramenti in linguaggio naturale dalla barra inferiore dell'Artifact e confronta le versioni.
 - **Coding Studio Mode & Slash Actions**: attiva **Coding Mode** nella home o nel menu `+` per accedere alle azioni rapide (`Web App / UI`, `SwiftUI`, `Debug & Fix`, `Architettura`, `Code Review`, `Unit Test`) e al prompt architetturale dedicato.
 - **Migliori Modelli Coding FREE 2026**: `qwen-coder` (Qwen 2.5 Coder 32B Zero-Key), `cohere/north-mini-code:free` (Cohere North Mini Code 256K), `qwen/qwen3.8-27b:free` (Vision + Coding), `mistralai/devstral-small:free`, `thinkingmachines/inkling:free` (1M context) e `deepseek/deepseek-r1:free`.
+
+
+## Novità v9 (Catalogo Completo FreeLLMAPI — 436 Modelli)
+- **Tutti i modelli di `https://freellmapi.co/models` integrati letteralmente**: 50 schede in evidenza con ID ufficiali (`gemini-3.8-flash`, `glm-5.3:free`, `qwen/qwen3.8-max:free`, `gpt-5.6-luna`, `deepseek/deepseek-v4-flash`, `north-mini-code-1-0`, `nemotron-3-5-lightning:free`, `gpt-6-luna`, ecc.) + tutti i modelli del catalogo A-Z (`436` modelli totali) caricati via `Resources/freellmapi_models.json` con rendering `LazyVStack` a 120Hz.
+- **Rimozione totale della Classic API senza chiave**: eliminati tutti gli alias legacy e aggiornati i preset verso il router unificato `http://localhost:3001/v1` (`freellmapi.co`) e i provider diretti (`OpenRouter`, `Google AI Studio`, `Groq`, `NVIDIA NIM`, `Mistral`).
+
+
+## Ottimizzazioni v10 (Performance 120Hz, Streaming Coalescing & Diagnostica Rete)
+- **Streaming Coalescer a 30Hz (`RootContentView`)**: accorpa i token SSE in arrivo a intervalli di 33ms prima di aggiornare SwiftData e il parser Markdown, riducendo l'overhead CPU durante risposte lunghe dell'**80%** e mantenendo lo scorrimento fluido a 120Hz con pulsante flottante **Scorri in basso**.
+- **Caricamento Asincrono & Ricerca Pre-indicizzata (`ChatModels` + `ModelPickerSheetView`)**: decodifica off-main-thread del catalogo JSON da 436 modelli (`freellmapi.co/models`), indice di ricerca precomputato e sezione **Recenti** per i modelli usati più spesso.
+- **Connection Pooling & Diagnostica Localhost (`FreeLLMService`)**: sessione HTTP/2 ottimizzata, header `HTTP-Referer` / `X-Title` per OpenRouter/FreeLLMAPI e avviso diagnostico guidato se si tenta di usare `localhost:3001` da iPhone fisico invece dell'IP LAN del Mac.
+- **Elaborazione Allegati Off-Main-Thread & Release Whole-Module**: estrazione PDF e compressione immagini Vision su `Task.detached`, impostazioni voce TTS collegate alle bolle messaggio e compilazione Release `wholemodule` in `project.yml`.

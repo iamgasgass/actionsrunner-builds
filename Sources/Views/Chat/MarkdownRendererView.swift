@@ -118,13 +118,16 @@ struct MarkdownRendererView: View {
         }
     }
 
+    /// Fast-path: bypasses AttributedString Markdown parser when no inline syntax characters exist
     private func inlineMarkdownText(_ source: String) -> Text {
-        if let attributed = try? AttributedString(
-            markdown: source,
-            options: AttributedString.MarkdownParsingOptions(
-                interpretedSyntax: .inlineOnlyPreservingWhitespace
-            )
-        ) {
+        let hasInlineSyntax = source.contains("*") || source.contains("_") || source.contains("`") || source.contains("[") || source.contains("~")
+        if hasInlineSyntax,
+           let attributed = try? AttributedString(
+               markdown: source,
+               options: AttributedString.MarkdownParsingOptions(
+                   interpretedSyntax: .inlineOnlyPreservingWhitespace
+               )
+           ) {
             return Text(attributed)
         }
         return Text(source)
@@ -217,7 +220,7 @@ struct MarkdownRendererView: View {
             // Markdown Table
             if trimmed.hasPrefix("|") && i + 1 < lines.count && lines[i + 1].trimmingCharacters(in: .whitespaces).contains("---") {
                 let headers = parseTableRow(trimmed)
-                i += 2 // skip header + separator
+                i += 2
                 var rows: [[String]] = []
                 while i < lines.count {
                     let rowTrimmed = lines[i].trimmingCharacters(in: .whitespaces)
@@ -321,7 +324,6 @@ struct CodeBlockCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Interactive Claude Artifact Banner for Live Previewable code (HTML, React, SVG, Mermaid)
             if previewKind.supportsLivePreview, let onOpenCanvas {
                 Button {
                     HapticManager.shared.impact(.medium)
@@ -465,64 +467,6 @@ struct MarkdownTableView: View {
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8)
-            }
-        }
-    }
-}
-
-// MARK: - Canvas Artifact Sheet
-
-struct CanvasArtifactSheet: View {
-    let language: String
-    @State var code: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var copied = false
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                HStack {
-                    Label(language.uppercased(), systemImage: "chevron.left.forwardslash.chevron.right")
-                        .font(.caption.monospaced().bold())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .liquidGlassCapsule(interactive: false)
-
-                    Spacer()
-
-                    Text("\(code.components(separatedBy: "\n").count) righe")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-
-                TextEditor(text: $code)
-                    .font(.system(.callout, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 12)
-            }
-            .background(AuroraGlassBackdrop(style: 0))
-            .navigationTitle("Canvas")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Chiudi") { dismiss() }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        UIPasteboard.general.string = code
-                        HapticManager.shared.impact(.light)
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { copied = false }
-                    } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    }
-
-                    ShareLink(item: code) {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                }
             }
         }
     }
