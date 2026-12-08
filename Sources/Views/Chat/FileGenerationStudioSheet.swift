@@ -163,7 +163,7 @@ struct FileGenerationStudioSheet: View {
                     .autocorrectionDisabled()
                     .font(.subheadline)
                 Text(".\(format == .custom ? customExtension : format.fileExtension)")
-                    .font(.caption.monospaced().semibold())
+                    .font(.caption.monospaced().weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 13)
