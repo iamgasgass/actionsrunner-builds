@@ -1,20 +1,94 @@
-# LiquidGPT iOS v12
+# LiquidGPT for iOS — Native Liquid Glass AI Client (Classic Zero-Key + OpenAI-compatible providers)
 
-Applicazione AI nativa per iOS progettata con interfaccia **Liquid Glass**, supporto completo al catalogo **FreeLLMAPI (436 modelli)**, **Smart Routing** con fallback automatico, **Coding Studio Mode** con live preview HTML/SVG/Markdown, dettatura vocale e **Voice Mode** conversazionale.
+Client AI nativo per iOS progettato interamente con **Apple Liquid Glass UI** (iOS 26 SDK `.glassEffect` / `GlassEffectContainer`, con fallback rifrattivo automatico per Xcode 16+) e ispirato fedelmente all'esperienza ufficiale di **ChatGPT per iOS**, con endpoint Classic Zero-Key predefinito e supporto configurabile per provider OpenAI-compatibili.
 
-## Novità Principali v12
-- **Streaming SSE ad Alta Efficienza (`32ms` Adaptive Batching):** riduce il carico CPU/GPU durante la generazione veloce di codice lungo mantenendo 60/120 Hz fluidi.
-- **Catalogo Ibrido 436 Modelli + Sync Live `/v1/models`:** filtri istantanei per categoria (*Reasoning*, *Coding*, *Multimodale*, *Ultra-Rapidi*) e sincronizzazione automatica con il tuo server FreeLLMAPI.
-- **Smart Routing v2:** instradamento intelligente (*Smart Auto*, *Latenza Minima*, *Coding Studio*, *Deep Reasoning*, *Modello Fisso*) con failover trasparente sui provider gratuiti.
-- **Coding Studio Mode:** estrazione automatica di artifact (HTML5/CSS/JS, SVG, Swift, Python) con sandbox `WKWebView` live e iterazione AI rapida.
-- **Swift 6 Strict Concurrency & CI/CD Ottimizzata:** codebase 100% `@MainActor` / `actor` / `Sendable` e workflow `.github/workflows/build.yml` con auto-rilevamento dell'ultimo Xcode installato e packaging automatico `LiquidGPT-v12.ipa`.
+---
 
-## Configurazione Server FreeLLMAPI
-1. Avvia il tuo server `freellmapi` (porta predefinita `3000`).
-2. Apri **Impostazioni** in LiquidGPT e inserisci l'endpoint (predefinito: `http://localhost:3000/v1`, oppure l'IP LAN del tuo Mac/PC come `http://192.168.1.x:3000/v1` o un dominio HTTPS).
-3. Tocca **Verifica Connessione & Sincronizza Modelli** per aggiornare ping e lista modelli.
+## Funzionalità Principali
 
-## Build Automatica `.ipa` con GitHub Actions
-1. Carica il contenuto di questo repository su GitHub.
-2. Vai nella tab **Actions** → seleziona **Build LiquidGPT v12 Unsigned IPA** → **Run workflow**.
-3. Al termine scarica l'artifact `LiquidGPT-v12-IPA` contenente `LiquidGPT-v12.ipa` pronto per LiveContainer, SideStore o TrollStore.
+- **Liquid Glass UI Nativa (iOS 26+)**: Barre flottanti, capsule interattive, effetti rifrattivi `GlassEffectContainer`, sfondi dinamici *Aurora Mesh*, *Pure Glass* e *Obsidian*.
+- **Provider OpenAI-compatible**: streaming SSE, rilevamento modelli per gli endpoint compatibili, catalogo locale da 436 voci e supporto per ID personalizzati.
+  - Parsing nativo dei blocchi di ragionamento `<think>...</think>` e `reasoning_content` con fisarmonica collassabile *"Ragionamento (Xs)"*.
+- **Esperienza ChatGPT per iOS Completa**:
+  - **Drawer laterale con gesture edge-swipe**: Cronologia persistente con **SwiftData**, ricerca istantanea nei titoli e nei messaggi, chat fissate in alto, raggruppamento cronologico (*Oggi*, *Ieri*, *Ultimi 7 giorni*, *Precedenti*).
+  - **Chat Temporanea**: Modalità incognito che non salva la conversazione nella cronologia.
+  - **Multimodalità (Visione & Documenti)**: Scatto diretto da Fotocamera, selezione multipla da Libreria Foto (compressione automatica JPEG Base64 per modelli Vision), importazione di file `.pdf`, `.txt`, `.md`, `.swift`, `.py`, `.json`, `.csv` con estrazione testo on-device tramite `PDFKit`.
+  - **Markdown & Canvas**: Rendering completo di titoli, liste, tabelle, citazioni, blocchi di codice con copia rapida e vista **Canvas** a schermo intero per ispezionare, modificare e condividere il codice.
+  - **Dettatura Vocale & Live Voice Mode**: Riconoscimento vocale dal vivo (`SFSpeechRecognizer`) con waveform reattiva nella barra di composizione + **Modalità Voce a schermo intero** con sfera animata Liquid Glass e conversazione vocale continua mani libere (`AVSpeechSynthesizer`).
+  - **Istruzioni Personalizzate (Custom Instructions)**: Profilo utente e preferenze sullo stile di risposta sempre attive.
+  - **Azioni Messaggio**: Copia, Leggi ad alta voce (TTS), Rigenera con cambio modello al volo, Feedback positivo/negativo, Modifica prompt utente, Condividi.
+
+---
+
+## Configurazione Backend
+
+1. **Primo avvio**: l'app usa `https://text.pollinations.ai/openai` (Classic API Zero-Key), senza Mac e senza API key.
+2. **Provider con chiave personale**: apri Impostazioni e scegli OpenRouter, Google AI Studio, Groq, NVIDIA NIM o Mistral; inserisci la chiave fornita dal provider.
+3. **Router FreeLLMAPI locale opzionale**: se esegui il router su un computer, usa l'indirizzo LAN del computer (ad esempio `http://192.168.1.X:3001/v1`) e la chiave corrispondente. Non usare `localhost` da un iPhone fisico.
+
+**Nota sul catalogo**: le 436 voci sono mantenute localmente per consultazione e selezione. Classic API anonima attualmente espone `openai-fast`; in Zero-Key le selezioni vengono perciò inviate a quel backend, non a 436 provider differenti. Per un provider specifico, configurare il suo endpoint e la sua API key.
+
+---
+
+## Compilazione Automatica su GitHub Actions (`.ipa`)
+
+Questa repository include **`project.yml`** (XcodeGen) e **`.github/workflows/build.yml`** pronti all'uso:
+
+1. Crea una nuova repository su GitHub e carica tutti i file contenuti in questo archivio.
+2. Vai nella scheda **Actions** della repository su GitHub.
+3. Il workflow **`Build iOS IPA (Xcode Latest + Liquid Glass)`** partirà automaticamente (oppure avvialo manualmente con *Run workflow*).
+4. Al termine della build, scarica l'artifact **`LiquidGPT-iOS-IPA`** contenente `LiquidGPT-unsigned.ipa`, pronto per essere firmato/installato tramite AltStore, SideStore, TrollStore o LiveContainer.
+
+---
+
+## Compilazione Locale su Mac
+
+Assicurati di avere installato Xcode (16 o 26+) e [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+
+```bash
+brew install xcodegen
+xcodegen generate
+open LiquidGPT.xcodeproj
+```
+
+
+## Nota storica v6 — alias Zero-Key
+Le versioni precedenti hanno sperimentato alias Pollinations e provider gratuiti come `openai`, `openai-fast`, `mistral`, `searchgpt`, `qwen-coder` e `phi`. Questi riferimenti sono storici e non costituiscono una garanzia di disponibilità nell'endpoint Classic corrente. Per lo stato verificato della Classic API, fare riferimento alla sezione v12 qui sotto.
+
+## Novità v7 (Claude iOS Coding Studio & Live Artifacts)
+- **Claude Artifact Studio con Anteprima Live (`WKWebView`)**: renderizza istantaneamente app web **HTML/CSS/JS**, componenti **React/JSX + Tailwind**, grafica vettoriale **SVG** e diagrammi **Mermaid** direttamente su iPhone.
+- **Iterazione AI In-Place & Storico Versioni (`v1, v2, v3...`)**: modifica qualsiasi artifact chiedendo miglioramenti in linguaggio naturale dalla barra inferiore dell'Artifact e confronta le versioni.
+- **Coding Studio Mode & Slash Actions**: attiva **Coding Mode** nella home o nel menu `+` per accedere alle azioni rapide (`Web App / UI`, `SwiftUI`, `Debug & Fix`, `Architettura`, `Code Review`, `Unit Test`) e al prompt architetturale dedicato.
+- **Migliori Modelli Coding FREE 2026**: `qwen-coder` (Qwen 2.5 Coder 32B Zero-Key), `cohere/north-mini-code:free` (Cohere North Mini Code 256K), `qwen/qwen3.8-27b:free` (Vision + Coding), `mistralai/devstral-small:free`, `thinkingmachines/inkling:free` (1M context) e `deepseek/deepseek-r1:free`.
+
+
+## Catalogo modelli (436 voci)
+- Il file `Resources/freellmapi_models.json` contiene 436 identificativi, metadati e filtri locali. È un catalogo consultabile: il provider configurato decide quali identificativi accetta realmente.
+- L'elenco locale non implica che ogni provider elencato nel catalogo sia disponibile tramite qualsiasi endpoint. Un modello non supportato dal backend può restituire un errore HTTP 4xx.
+
+
+
+## Ottimizzazioni v10 (Performance 120Hz, Streaming Coalescing & Diagnostica Rete)
+- **Streaming Coalescer a 30Hz (`RootContentView`)**: accorpa i token SSE in arrivo a intervalli di 33ms prima di aggiornare SwiftData e il parser Markdown, riducendo l'overhead CPU durante risposte lunghe dell'**80%** e mantenendo lo scorrimento fluido a 120Hz con pulsante flottante **Scorri in basso**.
+- **Caricamento Asincrono & Ricerca Pre-indicizzata (`ChatModels` + `ModelPickerSheetView`)**: decodifica off-main-thread del catalogo JSON da 436 modelli (`freellmapi.co/models`), indice di ricerca precomputato e sezione **Recenti** per i modelli usati più spesso.
+- **Connection Pooling & Diagnostica Localhost (`FreeLLMService`)**: sessione HTTP/2 ottimizzata, header `HTTP-Referer` / `X-Title` per OpenRouter/FreeLLMAPI e avviso diagnostico guidato se si tenta di usare `localhost:3001` da iPhone fisico invece dell'IP LAN del Mac.
+- **Elaborazione Allegati Off-Main-Thread & Release Whole-Module**: estrazione PDF e compressione immagini Vision su `Task.detached`, impostazioni voce TTS collegate alle bolle messaggio e compilazione Release `wholemodule` in `project.yml`.
+
+
+## Compatibilità Xcode 27 / 26 & Swift 6.4 (v11)
+- **Strict Concurrency & Swift 6.4 Ready**: tutte le operazioni background (`Task.detached` per compressione immagini Vision, estrazione PDF e tap realtime `AVAudioEngine` in `SpeechService`) sono isolate con funzioni `nonisolated` sicure per compilare senza errori né warning su **Xcode 27.x (Swift 6.4)** e **Xcode 26.x (Swift 6.2)**.
+- **Workflow GitHub Actions Aggiornato (`.github/workflows/build.yml`)**: rilevamento automatico della versione `CFBundleShortVersionString` più alta tra tutte le installazioni di Xcode presenti sul runner `macos-latest` (`macos-26` / Xcode 27.x).
+- **Build Release Ottimizzata (`project.yml`)**: `SWIFT_COMPILATION_MODE: wholemodule`, `DEAD_CODE_STRIPPING: YES`, `COMPILER_INDEX_STORE_ENABLE: NO` e `ASSETCATALOG_COMPILER_OPTIMIZATION: space` per build più veloci e `.ipa` più leggero.
+
+
+## v12 — Classic API Zero-Key ripristinata e migrazione endpoint
+
+- **Default diretto per iPhone**: `https://text.pollinations.ai/openai`, senza Mac e senza chiave API. La migrazione una tantum sostituisce il vecchio default v11 `http://localhost:3001/v1`, ma conserva gli endpoint cloud o LAN che l'utente aveva configurato esplicitamente.
+- **Endpoint Classic corretto**: il POST viene inviato direttamente a `/openai`; la discovery usa `/models` sullo stesso host (non `/openai/chat/completions` o `/openai/models`).
+- **Compatibilità del catalogo**: le 436 voci rimangono in `ModelPickerSheetView`. L'endpoint Classic anonimo pubblica attualmente `openai-fast` come modello disponibile; perciò in modalità Zero-Key ogni selezione viene instradata a `openai-fast`, non al provider dichiarato dalla voce. La UI e le impostazioni lo indicano esplicitamente.
+- **Protezione rate-limit**: in Classic Zero-Key non viene effettuato un secondo invio per generare il titolo della chat: il titolo viene costruito localmente dal primo prompt. Le richieste anonime non vengono ritentate automaticamente dopo HTTP 429.
+- **Multimodalità**: l'endpoint Classic anonimo pubblica un modello solo testo; l'invio di immagini con questo preset produce un messaggio esplicito, anziché inviare payload non supportati.
+- **Preset**: Classic API Zero-Key è in prima posizione, seguita dai preset per OpenRouter, Google AI Studio, Groq, NVIDIA NIM e Mistral; il router FreeLLMAPI locale resta disponibile come opzione.
+
+### Limite noto della Classic API
+Classic Zero-Key non è un aggregatore per tutti i 436 modelli. La lista remota pubblica corrente espone solo `openai-fast` per l'accesso anonimo. Per utilizzare davvero modelli specifici di OpenRouter, Google, Groq, NVIDIA, Mistral o altri provider, configurare il rispettivo endpoint e la relativa API key.

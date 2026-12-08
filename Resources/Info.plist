@@ -17,43 +17,46 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>12.0.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>12</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>LiquidGPT usa la fotocamera per acquisire immagini e analizzarle con modelli multimodali.</string>
+	<string>Scatta foto da analizzare con i modelli AI multimodali.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connessione al server locale freellmapi sulla tua rete Wi-Fi.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>LiquidGPT usa il microfono per la dettatura vocale e la modalità voce conversazionale.</string>
+	<string>Usa il microfono per la dettatura vocale e la Modalità Voce in tempo reale.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>LiquidGPT accede alla libreria foto per allegare immagini nelle conversazioni AI.</string>
+	<string>Seleziona immagini dalla libreria da inviare nella chat AI.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>LiquidGPT utilizza il riconoscimento vocale per trascrivere i tuoi messaggi in tempo reale.</string>
+	<string>Trascrive la tua voce in testo durante la dettatura e la Modalità Voce.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
+		<true/>
 	</dict>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
-		<string>AccentColor</string>
+		<string></string>
 	</dict>
-	<key>UIRequiredDeviceCapabilities</key>
-	<array>
-		<string>arm64</string>
-	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
