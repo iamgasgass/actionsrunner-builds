@@ -33,7 +33,6 @@ struct RootContentView: View {
     @State private var showSettings = false
     @State private var showVoiceMode = false
     @State private var activeCanvas: CanvasPayload? = nil
-    @State private var showScrollToBottom = false
 
     private var activeMessages: [ChatMessage] {
         if isTemporaryChat {

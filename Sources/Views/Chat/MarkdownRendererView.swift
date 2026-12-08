@@ -251,7 +251,7 @@ struct MarkdownRendererView: View {
             }
 
             // Numbered list
-            if let match = Self.numberedPrefix(trimmed) {
+            if Self.numberedPrefix(trimmed) != nil {
                 var items: [(String, String)] = []
                 while i < lines.count {
                     let t = lines[i].trimmingCharacters(in: .whitespaces)

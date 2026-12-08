@@ -45,6 +45,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build/DerivedData" \
             CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos" \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
@@ -54,6 +55,7 @@ jobs:
 
       - name: Package Unsigned IPA
         run: |
+          test -d build/Release-iphoneos/LiquidGPT.app
           mkdir -p build/Payload
           cp -r build/Release-iphoneos/LiquidGPT.app build/Payload/
           cd build

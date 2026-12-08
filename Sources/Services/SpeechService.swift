@@ -20,7 +20,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     private var recognitionTask: SFSpeechRecognitionTask?
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "it-IT")) ?? SFSpeechRecognizer()
     private let synthesizer = AVSpeechSynthesizer()
-    private var onSpeechFinished: (() -> Void)?
+    private var onSpeechFinished: (@MainActor () -> Void)?
 
     override private init() {
         super.init()
@@ -29,7 +29,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: - Speech-to-Text (Live Dictation & Voice Mode)
 
-    func startRecording(onFinalSilence: (() -> Void)? = nil) {
+    func startRecording(onFinalSilence: (@MainActor () -> Void)? = nil) {
         stopSpeaking()
         stopRecording()
 
@@ -45,7 +45,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    private func beginAudioSession(onFinalSilence: (() -> Void)?) {
+    private func beginAudioSession(onFinalSilence: (@MainActor () -> Void)?) {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetooth])
@@ -119,7 +119,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         messageId: UUID? = nil,
         voiceIdentifier: String = "",
         rate: Double = 0.52,
-        onComplete: (() -> Void)? = nil
+        onComplete: (@MainActor () -> Void)? = nil
     ) {
         stopSpeaking()
         let cleanText = text

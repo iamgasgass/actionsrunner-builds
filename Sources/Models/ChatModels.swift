@@ -394,12 +394,10 @@ final class AppSettings {
 
         if customInstructionsEnabled {
             if !aboutUserPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                parts.append("Informazioni sull'utente:
-\(aboutUserPrompt)")
+                parts.append("Informazioni sull'utente:\n\(aboutUserPrompt)")
             }
             if !responseStylePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                parts.append("Preferenze sullo stile di risposta:
-\(responseStylePrompt)")
+                parts.append("Preferenze sullo stile di risposta:\n\(responseStylePrompt)")
             }
         }
 
@@ -411,8 +409,6 @@ final class AppSettings {
             parts.append("MODALITÀ ANALISI APPROFONDITA: Fornisci dettagli concreti, riferimenti strutturati, fonti logiche e confronti completi.")
         }
 
-        return parts.joined(separator: "
-
-")
+        return parts.joined(separator: "\n\n")
     }
 }
