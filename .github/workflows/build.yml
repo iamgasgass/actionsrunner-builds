@@ -35,6 +35,11 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Run automatic chat file-generation tests
+        run: |
+          swiftc Sources/Services/AutomaticFileGeneration.swift Tests/AutomaticFileGenerationSmokeTest.swift -o "$RUNNER_TEMP/liquidgpt-file-generation-tests"
+          "$RUNNER_TEMP/liquidgpt-file-generation-tests"
+
       - name: Install XcodeGen
         run: |
           if ! command -v xcodegen &> /dev/null; then
@@ -72,9 +77,22 @@ jobs:
           cd ..
           ls -lh LiquidGPT-unsigned.ipa
 
+      - name: Package Complete Source ZIP
+        run: |
+          zip -r LiquidGPT-project-source.zip Sources Resources .github Tests project.yml README.md .gitignore
+          unzip -t LiquidGPT-project-source.zip
+          ls -lh LiquidGPT-project-source.zip
+
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: LiquidGPT-iOS-IPA
           path: LiquidGPT-unsigned.ipa
+          retention-days: 30
+
+      - name: Upload Complete Source ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidGPT-iOS-Project-Source
+          path: LiquidGPT-project-source.zip
           retention-days: 30

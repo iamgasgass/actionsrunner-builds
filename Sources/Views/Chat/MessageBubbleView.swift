@@ -66,6 +66,14 @@ struct MessageBubbleView: View {
                     }
                 }
 
+                if !message.fileAttachments.isEmpty {
+                    VStack(alignment: .trailing, spacing: 7) {
+                        ForEach(message.fileAttachments) { attachment in
+                            ChatFileAttachmentCard(attachment: attachment)
+                        }
+                    }
+                }
+
                 if isEditing {
                     VStack(alignment: .trailing, spacing: 8) {
                         TextField("Modifica messaggio", text: $editedText, axis: .vertical)
@@ -168,6 +176,14 @@ struct MessageBubbleView: View {
                             markdown: isStreaming ? message.content + " ●" : message.content,
                             onOpenCanvas: onOpenCanvas
                         )
+                    }
+
+                    if !message.fileAttachments.isEmpty {
+                        VStack(alignment: .leading, spacing: 7) {
+                            ForEach(message.fileAttachments) { attachment in
+                                ChatFileAttachmentCard(attachment: attachment)
+                            }
+                        }
                     }
 
                     if !isStreaming && !message.content.isEmpty {

@@ -11,12 +11,12 @@ struct ComposerBarView: View {
     let onSend: () -> Void
     let onStop: () -> Void
     let onOpenVoiceMode: () -> Void
-    let onCreateFile: () -> Void
 
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var showCamera = false
     @State private var showFileImporter = false
+    @State private var importError: String?
     @FocusState private var isFocused: Bool
 
     private let speech = SpeechService.shared
@@ -110,14 +110,7 @@ struct ComposerBarView: View {
                         Button {
                             showFileImporter = true
                         } label: {
-                            Label("Allega file o PDF", systemImage: "doc.badge.plus")
-                        }
-
-                        Button {
-                            isFocused = false
-                            onCreateFile()
-                        } label: {
-                            Label("Genera qualsiasi file...", systemImage: "doc.badge.gearshape")
+                            Label("Allega file, PDF o ZIP", systemImage: "doc.badge.plus")
                         }
 
                         Divider()
@@ -267,7 +260,7 @@ struct ComposerBarView: View {
         }
         .fileImporter(
             isPresented: $showFileImporter,
-            allowedContentTypes: [.plainText, .pdf, .json, .sourceCode, .commaSeparatedText, .data],
+            allowedContentTypes: [.zip, .plainText, .pdf, .json, .sourceCode, .commaSeparatedText, .data],
             allowsMultipleSelection: true
         ) { result in
             if case .success(let urls) = result {
@@ -278,10 +271,22 @@ struct ComposerBarView: View {
                         }.value
                         if let attachment {
                             attachments.append(attachment)
+                        } else {
+                            await MainActor.run {
+                                importError = "Il file non è supportato, è vuoto oppure supera il limite di 100 MB. Per gli archivi ZIP viene conservato il file originale nella chat."
+                            }
                         }
                     }
                 }
             }
+        }
+        .alert("File non allegato", isPresented: Binding(
+            get: { importError != nil },
+            set: { if !$0 { importError = nil } }
+        )) {
+            Button("OK", role: .cancel) { importError = nil }
+        } message: {
+            Text(importError ?? "Impossibile leggere il file selezionato.")
         }
     }
 
@@ -357,7 +362,7 @@ struct ComposerBarView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
                 HStack(spacing: 6) {
-                    Image(systemName: "doc.text.fill")
+                    Image(systemName: item.kind == .archive ? "archivebox.fill" : "doc.text.fill")
                         .foregroundStyle(Color.accentColor)
                     Text(item.fileName)
                         .font(.caption.weight(.medium))
@@ -398,6 +403,23 @@ struct ComposerBarView: View {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
 
         let fileName = url.lastPathComponent
+        if url.pathExtension.lowercased() == "zip" {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let fileSize = attributes[.size] as? NSNumber,
+                  fileSize.int64Value <= 100 * 1024 * 1024,
+                  let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+                  !data.isEmpty else {
+                return nil
+            }
+            return PendingAttachment(
+                kind: .archive,
+                fileName: fileName,
+                imageData: nil,
+                extractedText: nil,
+                fileData: data
+            )
+        }
+
         if url.pathExtension.lowercased() == "pdf", let pdf = PDFDocument(url: url) {
             var fullText = ""
             for pageIndex in 0..<min(pdf.pageCount, 30) {

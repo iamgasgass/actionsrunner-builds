@@ -35,8 +35,7 @@ struct RootContentView: View {
     @State private var showSettings = false
     @State private var showVoiceMode = false
     @State private var activeCanvas: CanvasPayload? = nil
-    @State private var showFileGenerationStudio = false
-    @State private var fileGenerationPrompt = ""
+    @State private var fileOperationError: String?
 
     private var activeMessages: [ChatMessage] {
         if isTemporaryChat {
@@ -153,8 +152,13 @@ struct RootContentView: View {
                 settings: settings
             )
         }
-        .sheet(isPresented: $showFileGenerationStudio) {
-            FileGenerationStudioSheet(settings: settings, initialPrompt: fileGenerationPrompt)
+        .alert("Impossibile allegare il file", isPresented: Binding(
+            get: { fileOperationError != nil },
+            set: { if !$0 { fileOperationError = nil } }
+        )) {
+            Button("OK", role: .cancel) { fileOperationError = nil }
+        } message: {
+            Text(fileOperationError ?? "Si è verificato un errore durante il salvataggio del file.")
         }
     }
 
@@ -200,11 +204,6 @@ struct RootContentView: View {
                     onStop: stopGeneration,
                     onOpenVoiceMode: {
                         showVoiceMode = true
-                    },
-                    onCreateFile: {
-                        fileGenerationPrompt = inputText
-                        inputText = ""
-                        showFileGenerationStudio = true
                     }
                 )
             }
@@ -471,6 +470,7 @@ struct RootContentView: View {
 
     private func startNewChat() {
         stopGeneration()
+        removeFileAttachments(in: temporaryMessages)
         selectedThread = nil
         temporaryMessages.removeAll()
         inputText = ""
@@ -485,7 +485,16 @@ struct RootContentView: View {
         }
     }
 
+    private func removeFileAttachments(in messages: [ChatMessage]) {
+        for message in messages {
+            for attachment in message.fileAttachments {
+                ChatFileStore.remove(attachment)
+            }
+        }
+    }
+
     private func deleteThread(_ thread: ChatThread) {
+        removeFileAttachments(in: thread.messages)
         if selectedThread?.id == thread.id {
             selectedThread = nil
         }
@@ -495,8 +504,10 @@ struct RootContentView: View {
 
     private func clearAllHistory() {
         stopGeneration()
+        removeFileAttachments(in: temporaryMessages)
         selectedThread = nil
         for thread in threads {
+            removeFileAttachments(in: thread.messages)
             modelContext.delete(thread)
         }
         try? modelContext.save()
@@ -509,14 +520,31 @@ struct RootContentView: View {
         var fullPromptText = rawPrompt
         var docNames: [String] = []
         var imageB64s: [String] = []
+        var chatFiles: [ChatFileAttachment] = []
 
-        for att in pendingAttachments {
-            if att.kind == .image, let b64 = att.base64JPEG {
-                imageB64s.append(b64)
-            } else if att.kind == .document {
-                docNames.append(att.fileName)
-                if let extracted = att.extractedText, !extracted.isEmpty {
-                    fullPromptText += "\n\n--- Contenuto file allegato: \(att.fileName) ---\n\(extracted)"
+        for attachment in pendingAttachments {
+            switch attachment.kind {
+            case .image:
+                if let base64 = attachment.base64JPEG {
+                    imageB64s.append(base64)
+                }
+            case .document:
+                docNames.append(attachment.fileName)
+                if let extracted = attachment.extractedText, !extracted.isEmpty {
+                    fullPromptText += "\n\n--- Contenuto file allegato: \(attachment.fileName) ---\n\(extracted)"
+                }
+            case .archive:
+                guard let data = attachment.fileData else {
+                    fileOperationError = "I dati dell'archivio \(attachment.fileName) non sono più disponibili. Seleziona di nuovo il file."
+                    return
+                }
+                do {
+                    let stored = try ChatFileStore.persist(data: data, fileName: attachment.fileName)
+                    chatFiles.append(stored)
+                    fullPromptText += "\n\nArchivio ZIP allegato alla conversazione: \(stored.fileName). Il file originale è conservato come allegato scaricabile. Il contenuto interno dell'archivio non viene automaticamente passato al modello AI da questo endpoint."
+                } catch {
+                    fileOperationError = error.localizedDescription
+                    return
                 }
             }
         }
@@ -546,6 +574,7 @@ struct RootContentView: View {
             modelId: settings.selectedModelId,
             attachmentNames: docNames,
             imageBase64List: imageB64s,
+            fileAttachments: chatFiles,
             thread: targetThread
         )
 
@@ -626,8 +655,14 @@ struct RootContentView: View {
         streamingMessageId = assistantMsg.id
 
         let historySource = thread?.sortedMessages ?? temporaryMessages
+        let latestUserPrompt = historySource.last(where: { $0.role == .user })?.content ?? ""
+        let automaticFileRequest = AutomaticFileGeneration.detectRequest(in: latestUserPrompt)
+        var systemPrompt = settings.composeSystemPrompt()
+        if let automaticFileRequest {
+            systemPrompt += "\n\n" + AutomaticFileGeneration.systemInstruction(for: automaticFileRequest)
+        }
         var requestMessages: [LLMRequestMessage] = [
-            LLMRequestMessage(role: "system", text: settings.composeSystemPrompt(), imageBase64List: [])
+            LLMRequestMessage(role: "system", text: systemPrompt, imageBase64List: [])
         ]
 
         for msg in historySource where msg.id != assistantMsg.id {
@@ -645,9 +680,12 @@ struct RootContentView: View {
         let firstUserPrompt = historySource.first(where: { $0.role == .user })?.content ?? ""
 
         generationTask = Task {
-            // 30Hz UI coalescing buffer: batches high-speed SSE chunks into ~33ms frames
+            // 30Hz UI coalescing buffer: batches high-speed SSE chunks into ~33ms frames.
+            // For automatic file requests, keep the full machine payload outside the
+            // visible bubble and stream only the assistant's human-readable preface.
             var pendingContent = ""
             var pendingReasoning = ""
+            var rawFileResponse = ""
             var lastFlushTime = Date.timeIntervalSinceReferenceDate
 
             func flushBuffers(force: Bool = false) {
@@ -660,7 +698,12 @@ struct RootContentView: View {
                     pendingReasoning = ""
                 }
                 if !pendingContent.isEmpty {
-                    assistantMsg.content += pendingContent
+                    if automaticFileRequest != nil {
+                        rawFileResponse += pendingContent
+                        assistantMsg.content = AutomaticFileGeneration.visibleAssistantText(from: rawFileResponse)
+                    } else {
+                        assistantMsg.content += pendingContent
+                    }
                     pendingContent = ""
                 }
             }
@@ -672,7 +715,9 @@ struct RootContentView: View {
                     baseURL: settings.baseURL,
                     apiKey: settings.apiKey,
                     temperature: settings.temperature,
-                    maxTokens: settings.maxTokens,
+                    maxTokens: automaticFileRequest.map {
+                        max(settings.maxTokens, AutomaticFileGeneration.recommendedMaxTokens(for: $0))
+                    } ?? settings.maxTokens,
                     stream: settings.enableStreaming
                 ) {
                     if Task.isCancelled { break }
@@ -693,6 +738,33 @@ struct RootContentView: View {
                 }
 
                 flushBuffers(force: true)
+
+                if automaticFileRequest != nil {
+                    if let payload = AutomaticFileGeneration.parsePayload(from: rawFileResponse) {
+                        do {
+                            let generatedURL = try UniversalFileExporter.exportAutomatically(payload)
+                            let attachment = try ChatFileStore.persist(sourceURL: generatedURL)
+                            assistantMsg.fileAttachments = [attachment]
+                            assistantMsg.content = payload.assistantText.isEmpty
+                                ? "Ho creato **\(attachment.fileName)**. Puoi salvarlo o condividerlo dall'allegato qui sotto."
+                                : payload.assistantText
+                        } catch {
+                            let visibleText = payload.assistantText
+                            let failure = "Non sono riuscito a creare l'allegato \(payload.fileName): \(error.localizedDescription)"
+                            assistantMsg.content = visibleText.isEmpty ? failure : "\(visibleText)\n\n\(failure)"
+                            assistantMsg.isError = true
+                        }
+                    } else {
+                        // Do not show incomplete protocol markup to the user. If the
+                        // model failed to follow the file contract, retain its prose
+                        // and explain that no downloadable file was produced.
+                        let visibleText = AutomaticFileGeneration.visibleAssistantText(from: rawFileResponse)
+                        let failure = "Il modello non ha restituito un file completo nel formato richiesto. Riprova specificando il formato e il contenuto desiderato."
+                        assistantMsg.content = visibleText.isEmpty ? failure : "\(visibleText)\n\n\(failure)"
+                        assistantMsg.isError = true
+                    }
+                }
+
                 isStreaming = false
                 streamingMessageId = nil
                 isServerReachable = true

@@ -133,6 +133,8 @@ enum UniversalFileExportError: LocalizedError {
     case emptySpreadsheet
     case missingZipManifest
     case noValidZipFiles
+    case invalidBinaryPayload
+    case binaryPayloadTooLarge
     case fileWriteFailed
 
     var errorDescription: String? {
@@ -143,6 +145,8 @@ enum UniversalFileExportError: LocalizedError {
         case .emptySpreadsheet: return "Non ci sono righe CSV sufficienti per creare il foglio Excel."
         case .missingZipManifest: return "Per creare uno ZIP, il modello deve restituire i file nel formato === FILE: percorso/nome.ext ===."
         case .noValidZipFiles: return "Non è stato trovato nessun file valido da inserire nello ZIP."
+        case .invalidBinaryPayload: return "Il modello non ha restituito dati Base64 validi per il file binario richiesto."
+        case .binaryPayloadTooLarge: return "Il file binario generato supera il limite locale di 16 MB. Richiedi un file più piccolo o usa un servizio di generazione dedicato."
         case .fileWriteFailed: return "Non è stato possibile scrivere il file nella cartella temporanea."
         }
     }
@@ -152,6 +156,59 @@ enum UniversalFileExportError: LocalizedError {
 
 @MainActor
 enum UniversalFileExporter {
+    static func exportAutomatically(_ payload: AutomaticFilePayload) throws -> URL {
+        let filenameExtension = (payload.fileName as NSString).pathExtension.lowercased()
+        let format = GeneratedFileFormat(rawValue: payload.formatID) ?? .custom
+        let customExtension = payload.customExtension.isEmpty ? filenameExtension : payload.customExtension
+
+        if payload.contentEncoding == "base64" {
+            let compactBase64 = payload.content.filter { !$0.isWhitespace }
+            guard let binaryData = Data(base64Encoded: compactBase64), !binaryData.isEmpty else {
+                throw UniversalFileExportError.invalidBinaryPayload
+            }
+            guard binaryData.count <= 16 * 1024 * 1024 else {
+                throw UniversalFileExportError.binaryPayloadTooLarge
+            }
+            return try writeGeneratedBinary(
+                binaryData,
+                fileName: payload.fileName,
+                customExtension: customExtension
+            )
+        }
+
+        return try export(
+            content: payload.content,
+            format: format,
+            fileName: payload.fileName,
+            customExtension: customExtension
+        )
+    }
+
+    private static func writeGeneratedBinary(
+        _ data: Data,
+        fileName: String,
+        customExtension: String
+    ) throws -> URL {
+        let baseName = sanitizedBaseName(fileName)
+        let ext = customExtension.trimmingCharacters(in: CharacterSet(charactersIn: ". \t\n")).lowercased()
+        guard !baseName.isEmpty,
+              !ext.isEmpty,
+              ext.count <= 16,
+              ext.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else {
+            throw UniversalFileExportError.invalidCustomExtension
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("LiquidGPT-Generated", isDirectory: true)
+        let url = directory.appendingPathComponent("\(baseName).\(ext)")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            throw UniversalFileExportError.fileWriteFailed
+        }
+    }
+
     static func export(
         content: String,
         format: GeneratedFileFormat,
@@ -489,30 +546,51 @@ enum UniversalFileExporter {
 
     private static func makeProjectZIP(from text: String) throws -> Data {
         let lines = text.components(separatedBy: .newlines)
-        let marker = "=== FILE: "
+        let textMarker = "=== FILE: "
+        let base64Marker = "=== BASE64 FILE: "
         var entries: [(String, Data)] = []
         var currentPath: String?
+        var currentEncoding = "utf-8"
         var currentContent: [String] = []
 
-        func flushCurrent() {
+        func flushCurrent() throws {
             guard let path = currentPath else { return }
             let cleanPath = safeRelativePath(path)
             guard !cleanPath.isEmpty else { return }
-            entries.append((cleanPath, Data(currentContent.joined(separator: "\n").utf8)))
+            let joinedContent = currentContent.joined(separator: "\n")
+            let data: Data
+            if currentEncoding == "base64" {
+                let compactBase64 = joinedContent.filter { !$0.isWhitespace }
+                guard let decoded = Data(base64Encoded: compactBase64), !decoded.isEmpty else {
+                    throw UniversalFileExportError.invalidBinaryPayload
+                }
+                data = decoded
+            } else {
+                data = Data(joinedContent.utf8)
+            }
+            entries.append((cleanPath, data))
         }
 
         for line in lines {
-            if line.hasPrefix(marker), line.hasSuffix(" ===") {
-                flushCurrent()
-                let start = line.index(line.startIndex, offsetBy: marker.count)
+            if line.hasPrefix(base64Marker), line.hasSuffix(" ===") {
+                try flushCurrent()
+                let start = line.index(line.startIndex, offsetBy: base64Marker.count)
                 let end = line.index(line.endIndex, offsetBy: -4)
                 currentPath = String(line[start..<end]).trimmingCharacters(in: .whitespaces)
+                currentEncoding = "base64"
+                currentContent = []
+            } else if line.hasPrefix(textMarker), line.hasSuffix(" ===") {
+                try flushCurrent()
+                let start = line.index(line.startIndex, offsetBy: textMarker.count)
+                let end = line.index(line.endIndex, offsetBy: -4)
+                currentPath = String(line[start..<end]).trimmingCharacters(in: .whitespaces)
+                currentEncoding = "utf-8"
                 currentContent = []
             } else if currentPath != nil {
                 currentContent.append(line)
             }
         }
-        flushCurrent()
+        try flushCurrent()
         guard !entries.isEmpty else { throw UniversalFileExportError.missingZipManifest }
         var seen = Set<String>()
         entries = entries.filter { seen.insert($0.0.lowercased()).inserted }

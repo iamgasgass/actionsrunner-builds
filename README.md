@@ -94,12 +94,38 @@ Le versioni precedenti hanno sperimentato alias Pollinations e provider gratuiti
 Classic Zero-Key non è un aggregatore per tutti i 436 modelli. La lista remota pubblica corrente espone solo `openai-fast` per l'accesso anonimo. Per utilizzare davvero modelli specifici di OpenRouter, Google, Groq, NVIDIA, Mistral o altri provider, configurare il rispettivo endpoint e la relativa API key.
 
 
-## v13 — Generazione universale ed esportazione file
+## v13 — Generazione universale ed esportazione file (storico)
 
-- **Generatore File dedicato**: dal pulsante `+` della chat apri `Genera qualsiasi file...`; puoi riutilizzare il testo già presente nel compositore, scegliere formato e nome, generare il contenuto con il modello, modificarlo e condividerlo.
+- **Vecchio Generatore File separato**: nella prima iterazione la creazione era disponibile dal pulsante `+`; questo foglio e la sua voce sono stati rimossi in v13.4. Ora la generazione avviene dal prompt normale in chat, senza passaggi aggiuntivi.
 - **Formati nativi**: TXT, Markdown, HTML, CSS, JavaScript, Python, Swift, XML, SVG, Mermaid, JSON, CSV, RTF e formato testuale personalizzato con estensione libera.
 - **Documenti e Office**: PDF A4 generato con il renderer iOS, DOCX, XLSX e PPTX creati come pacchetti Open XML; EPUB 3 con metadati e indice.
 - **Progetti multi-file**: l'output ZIP può contenere più file e cartelle. Il modello restituisce sezioni `=== FILE: percorso/nome.ext ===` e l'app costruisce l'archivio. I percorsi assoluti e `..` vengono neutralizzati.
 - **Validazione/feedback**: JSON viene analizzato prima dell'esportazione; CSV viene convertito in un foglio XLSX; i contenuti modificati possono essere riesportati.
 
 **Limite importante dei modelli testuali**: una risposta chat OpenAI-compatibile produce testo, non byte arbitrari. Perciò le estensioni personalizzate sono adatte a formati testuali e sorgenti; non trasformano da sole testo in MP3, MP4, PNG/JPEG, PSD o altri formati binari complessi. Per generare immagini, audio o video reali serve integrare un backend multimodale/generativo dedicato e il relativo flusso binario.
+
+
+
+## v13.4 — Generazione automatica di file in chat, senza passare dal pulsante +
+
+- **Flusso chat standard, senza pulsante +**: la richiesta viene rilevata direttamente in `sendMessage()` / `triggerAssistantReply()`. Frasi naturali come “mi fai un PDF”, “voglio una tabella Excel”, “trasforma questo in Word”, “crea un'app iOS in ZIP” e “genera un'immagine PNG” attivano la generazione dall'invio normale della chat. Il vecchio foglio separato di generazione file e la relativa voce nel menu `+` sono stati rimossi: la creazione parte dal prompt come nelle app chat AI moderne.
+- **File reale come risposta assistant**: il modello selezionato riceve un contratto strutturato, restituisce contenuto e metadati; LiquidGPT nasconde il payload tecnico durante lo streaming, costruisce il file, lo conserva con `ChatFileStore` e aggiunge la scheda allegato `Salva`/condividi al messaggio dell'assistente.
+- **Formati testuali e documentali**: TXT, Markdown, PDF, DOCX, XLSX, PPTX, CSV, JSON, HTML, CSS, JavaScript, Python, Swift, XML, SVG, RTF, EPUB, Mermaid e numerose estensioni sorgente/configurazione personalizzate.
+- **ZIP multi-file da prompt**: una richiesta di progetto/repository/app può produrre un archivio reale con cartelle, file, README e manifesto `=== FILE: percorso/nome.ext ===`.
+- **Formati binari**: PNG/JPEG, audio, video, archivi compressi, font e altri formati binari possono essere salvati solo quando il modello restituisce Base64 valido dei byte effettivi. LiquidGPT decodifica il contenuto, verifica che il Base64 sia valido e applica un limite locale di 16 MB; non rinomina mai testo in un falso file binario.
+- **Budget token automatico**: per evitare che il valore predefinito della chat (2.048 token) tronchi documenti e progetti, l'app porta automaticamente la risposta a un minimo di 8.192 token, o 16.384 per ZIP e payload binari, rispettando valori utente superiori.
+- **Test automatici in CI**: la workflow GitHub esegue test sul rilevamento dei prompt, sui formati, sul protocollo UTF-8/Base64 e sul parsing del payload prima della compilazione iOS; i test sono inclusi nella repo in `Tests/`.
+- **Nessun secondo round-trip**: la generazione avviene nella risposta della stessa richiesta al modello selezionato. Nessuna chiamata extra viene fatta per convertire il contenuto.
+- **Gestione degli errori**: se il modello non rispetta il contratto, non restituisce Base64 valido o l'esportazione fallisce, l'app mostra un errore e non crea un allegato fittizio.
+
+**Limite provider**: un modello chat solo testuale non può produrre immagini, audio o video complessi in modo affidabile. Per questi risultati serve un modello/endpoint che supporti realmente la generazione del media o che possa restituire i byte binari; il supporto di un'estensione non crea da solo la capacità del backend. Le estensioni testuali note vengono esportate come testo; le estensioni binarie note e quelle personalizzate non riconosciute richiedono Base64 reale. Anche gli ZIP possono includere asset binari tramite `=== BASE64 FILE: percorso/nome.ext ===`.
+
+## v13.2 — Allegati ZIP reali nella conversazione
+
+- **ZIP in ingresso**: il selettore file accetta archivi `.zip` fino a 100 MB. Il file originale viene salvato nell'area Documents privata dell'app e associato al messaggio utente come allegato reale.
+- **ZIP in uscita**: il Generatore File apre per default il formato ZIP; il modello fornisce un manifesto multi-file (`=== FILE: percorso/nome.ext ===`) e LiquidGPT costruisce un archivio ZIP32 reale con directory, nomi relativi, CRC32 e central directory.
+- **Allegato nella chat**: il pulsante `Allega ZIP alla chat` crea un messaggio assistant contenente il file, non un semplice link testuale. La scheda allegato usa il file URL persistente e il foglio di condivisione iOS per salvare su File o inviarlo ad altre app.
+- **Persistenza**: i metadati degli allegati sono conservati nel record SwiftData; i file risiedono in `Documents/LiquidGPTChatFiles`. La cancellazione di chat e cronologia rimuove anche i file collegati.
+- **GitHub Actions**: il workflow continua a produrre l'IPA non firmato e ora pubblica anche l'artifact `LiquidGPT-iOS-Project-Source`, uno ZIP sorgente completo con `project.yml` e `.github/workflows/build.yml`.
+
+**Limite sugli ZIP in ingresso**: il file ZIP viene allegato e conservato integralmente, ma l'endpoint AI OpenAI-compatible attuale riceve testo e immagini; non carica automaticamente i file interni dell'archivio nel prompt. Per analizzarne i contenuti occorre estrarre e allegare i singoli file oppure aggiungere un servizio di estrazione/parsing ZIP.

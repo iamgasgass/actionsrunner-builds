@@ -46,6 +46,26 @@ final class ChatThread {
     }
 }
 
+
+struct ChatFileAttachment: Identifiable, Codable, Hashable, Sendable {
+    let id: UUID
+    let fileName: String
+    let relativePath: String
+    let mimeType: String
+
+    init(
+        id: UUID = UUID(),
+        fileName: String,
+        relativePath: String,
+        mimeType: String = "application/octet-stream"
+    ) {
+        self.id = id
+        self.fileName = fileName
+        self.relativePath = relativePath
+        self.mimeType = mimeType
+    }
+}
+
 @Model
 final class ChatMessage {
     var id: UUID = UUID()
@@ -57,6 +77,8 @@ final class ChatMessage {
     var modelId: String = ""
     var attachmentNames: [String] = []
     var imageBase64List: [String] = []
+    // JSON keeps chat file metadata backward-compatible with existing SwiftData stores.
+    var fileAttachmentsJSON: String = "[]"
     var feedbackRaw: String? = nil
     var isError: Bool = false
     var thread: ChatThread?
@@ -71,6 +93,7 @@ final class ChatMessage {
         modelId: String = "",
         attachmentNames: [String] = [],
         imageBase64List: [String] = [],
+        fileAttachments: [ChatFileAttachment] = [],
         feedback: MessageFeedback? = nil,
         isError: Bool = false,
         thread: ChatThread? = nil
@@ -84,6 +107,7 @@ final class ChatMessage {
         self.modelId = modelId
         self.attachmentNames = attachmentNames
         self.imageBase64List = imageBase64List
+        self.fileAttachmentsJSON = Self.encodeFileAttachments(fileAttachments)
         self.feedbackRaw = feedback?.rawValue
         self.isError = isError
         self.thread = thread
@@ -94,9 +118,28 @@ final class ChatMessage {
         set { roleRaw = newValue.rawValue }
     }
 
+    var fileAttachments: [ChatFileAttachment] {
+        get {
+            guard let data = fileAttachmentsJSON.data(using: .utf8),
+                  let decoded = try? JSONDecoder().decode([ChatFileAttachment].self, from: data) else {
+                return []
+            }
+            return decoded
+        }
+        set { fileAttachmentsJSON = Self.encodeFileAttachments(newValue) }
+    }
+
     var feedback: MessageFeedback? {
         get { feedbackRaw.flatMap(MessageFeedback.init(rawValue:)) }
         set { feedbackRaw = newValue?.rawValue }
+    }
+
+    private static func encodeFileAttachments(_ attachments: [ChatFileAttachment]) -> String {
+        guard let data = try? JSONEncoder().encode(attachments),
+              let json = String(data: data, encoding: .utf8) else {
+            return "[]"
+        }
+        return json
     }
 }
 
@@ -318,6 +361,7 @@ struct PendingAttachment: Identifiable, Sendable {
     enum AttachmentKind: Sendable {
         case image
         case document
+        case archive
     }
 
     let id = UUID()
@@ -325,6 +369,21 @@ struct PendingAttachment: Identifiable, Sendable {
     let fileName: String
     let imageData: Data?
     let extractedText: String?
+    let fileData: Data?
+
+    init(
+        kind: AttachmentKind,
+        fileName: String,
+        imageData: Data?,
+        extractedText: String?,
+        fileData: Data? = nil
+    ) {
+        self.kind = kind
+        self.fileName = fileName
+        self.imageData = imageData
+        self.extractedText = extractedText
+        self.fileData = fileData
+    }
 
     var base64JPEG: String? {
         guard let imageData else { return nil }
