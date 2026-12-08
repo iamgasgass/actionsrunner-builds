@@ -305,7 +305,7 @@ struct MarkdownRendererView: View {
     }
 }
 
-// MARK: - Code Block Liquid Glass Card
+// MARK: - Code Block & Claude Artifact Liquid Glass Card
 
 struct CodeBlockCardView: View {
     let language: String
@@ -315,8 +315,52 @@ struct CodeBlockCardView: View {
     @State private var copied = false
     @Environment(\.colorScheme) private var colorScheme
 
+    private var previewKind: ArtifactPreviewKind {
+        ArtifactPreviewKind.detect(language: language, code: code)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Interactive Claude Artifact Banner for Live Previewable code (HTML, React, SVG, Mermaid)
+            if previewKind.supportsLivePreview, let onOpenCanvas {
+                Button {
+                    HapticManager.shared.impact(.medium)
+                    onOpenCanvas()
+                } label: {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.accentColor.opacity(0.18))
+                                .frame(width: 34, height: 34)
+                            Image(systemName: "play.fill")
+                                .font(.caption.bold())
+                                .foregroundStyle(Color.accentColor)
+                        }
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(previewKind.badgeTitle)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text("Tocca per aprire l'Anteprima Live & Modifica Artifact")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.accentColor.opacity(colorScheme == .dark ? 0.12 : 0.08))
+                }
+                .buttonStyle(.plain)
+
+                Divider().opacity(0.35)
+            }
+
             HStack {
                 Text(language.lowercased())
                     .font(.caption.monospaced().weight(.semibold))
@@ -326,11 +370,12 @@ struct CodeBlockCardView: View {
 
                 if let onOpenCanvas {
                     Button {
+                        HapticManager.shared.impact(.light)
                         onOpenCanvas()
                     } label: {
-                        Label("Canvas", systemImage: "rectangle.and.pencil.and.ellipsis")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
+                        Label(previewKind.supportsLivePreview ? "Anteprima" : "Artifact", systemImage: previewKind.supportsLivePreview ? "eye" : "rectangle.and.pencil.and.ellipsis")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
                     }
                     .buttonStyle(.plain)
                     .padding(.trailing, 10)

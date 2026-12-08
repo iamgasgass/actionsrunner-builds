@@ -56,3 +56,15 @@ brew install xcodegen
 xcodegen generate
 open LiquidGPT.xcodeproj
 ```
+
+
+## Novità v6 (Modelli FREE 2026 & Zero-Key Resilience)
+- **Catalogo Modelli FREE 2026 aggiornato**: include `openai` (GPT-5 Nano / GPT-4o), `openai-large` (GPT-4.1), `openai-reasoning` (o4-mini), `openai-fast` (GPT-4.1 Nano), `deepseek` (DeepSeek V3.1), `deepseek/deepseek-r1:free`, `qwen-coder` (Qwen 2.5 Coder 32B), `qwen/qwen3-coder:free`, `gemini` (Gemini 2.5 Flash Lite), `searchgpt` (ricerca web live), `mistral` (Mistral Small 3.2), `roblox-rp` (Llama 3.1 8B), `phi` (Microsoft Phi-4), `meta-llama/llama-3.3-70b-instruct:free`, `google/gemma-3-27b-it:free` e `openrouter/free`.
+- **Protezione automatica HTTP 429, 404 e 402**: retry automatico con backoff esponenziale su rate-limit IP, mappatura intelligente dei modelli tra Pollinations Zero-Key e OpenRouter `:free`, e limitazione automatica a `<= 3600` token su account OpenRouter senza credito.
+
+
+## Novità v7 (Claude iOS Coding Studio & Live Artifacts)
+- **Claude Artifact Studio con Anteprima Live (`WKWebView`)**: renderizza istantaneamente app web **HTML/CSS/JS**, componenti **React/JSX + Tailwind**, grafica vettoriale **SVG** e diagrammi **Mermaid** direttamente su iPhone.
+- **Iterazione AI In-Place & Storico Versioni (`v1, v2, v3...`)**: modifica qualsiasi artifact chiedendo miglioramenti in linguaggio naturale dalla barra inferiore dell'Artifact e confronta le versioni.
+- **Coding Studio Mode & Slash Actions**: attiva **Coding Mode** nella home o nel menu `+` per accedere alle azioni rapide (`Web App / UI`, `SwiftUI`, `Debug & Fix`, `Architettura`, `Code Review`, `Unit Test`) e al prompt architetturale dedicato.
+- **Migliori Modelli Coding FREE 2026**: `qwen-coder` (Qwen 2.5 Coder 32B Zero-Key), `cohere/north-mini-code:free` (Cohere North Mini Code 256K), `qwen/qwen3.8-27b:free` (Vision + Coding), `mistralai/devstral-small:free`, `thinkingmachines/inkling:free` (1M context) e `deepseek/deepseek-r1:free`.

@@ -20,7 +20,7 @@ final class ChatThread {
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
     var isPinned: Bool = false
-    var modelId: String = "gpt-4o"
+    var modelId: String = "openai"
 
     @Relationship(deleteRule: .cascade, inverse: \ChatMessage.thread)
     var messages: [ChatMessage] = []
@@ -31,7 +31,7 @@ final class ChatThread {
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         isPinned: Bool = false,
-        modelId: String = "gpt-4o"
+        modelId: String = "openai"
     ) {
         self.id = id
         self.title = title
@@ -101,10 +101,10 @@ final class ChatMessage {
 }
 
 enum ModelCategory: String, CaseIterable, Codable, Sendable {
+    case coding = "Coding & Artifacts"
     case flagship = "Flagship"
     case reasoning = "Ragionamento"
-    case fast = "Veloci"
-    case coding = "Codice"
+    case fast = "Veloci & Web"
     case openSource = "Open Source"
 }
 
@@ -118,258 +118,293 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
     let supportsReasoning: Bool
     let contextWindow: String
     let isFree: Bool
+    let worksWithoutKey: Bool
 
     static let curatedCatalog: [AIModelInfo] = [
-        // Flagship FREE Models
+        // Top Coding & Artifacts FREE Models (Late 2026 Verified)
         AIModelInfo(
-            id: "gpt-4o",
-            name: "GPT-4o",
-            provider: "OpenAI / FreeLLM",
-            category: .flagship,
-            description: "Modello principale gratuito per ragionamento, scrittura creativa e visione.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "gpt-4.1",
-            name: "GPT-4.1",
-            provider: "OpenAI / FreeLLM",
-            category: .flagship,
-            description: "Modello di punta ad alta precisione per istruzioni complesse e coding.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "1M",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "claude-3-7-sonnet",
-            name: "Claude 3.7 Sonnet",
-            provider: "Anthropic / FreeLLM",
-            category: .flagship,
-            description: "Eccellente per architettura software, analisi profonde e scrittura naturale.",
-            supportsVision: true,
-            supportsReasoning: true,
-            contextWindow: "200K",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "claude-3-5-sonnet",
-            name: "Claude 3.5 Sonnet",
-            provider: "Anthropic / FreeLLM",
-            category: .flagship,
-            description: "Bilanciamento ideale tra velocità, comprensione del codice e stile.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "200K",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "gemini-2.5-pro",
-            name: "Gemini 2.5 Pro",
-            provider: "Google / FreeLLM",
-            category: .flagship,
-            description: "Comprensione multimodale profonda e finestra di contesto estesa fino a 1M.",
-            supportsVision: true,
-            supportsReasoning: true,
-            contextWindow: "1M",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "deepseek-v3",
-            name: "DeepSeek V3",
-            provider: "DeepSeek / FreeLLM",
-            category: .flagship,
-            description: "Modello generalista ad alte prestazioni con risposte rapide e accurate.",
+            id: "qwen-coder",
+            name: "Qwen 2.5 Coder 32B",
+            provider: "Alibaba • Zero-Key",
+            category: .coding,
+            description: "Top modello coding Zero-Key per SwiftUI, Python, TypeScript e Web Artifacts senza API key.",
             supportsVision: false,
             supportsReasoning: false,
             contextWindow: "128K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "cohere/north-mini-code:free",
+            name: "Cohere North Mini Code",
+            provider: "Cohere • Free Key",
+            category: .coding,
+            description: "Modello agentico 30B MoE specializzato in software engineering, CLI e refactoring multi-file.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "256K",
+            isFree: true,
+            worksWithoutKey: false
+        ),
+        AIModelInfo(
+            id: "qwen/qwen3.8-27b:free",
+            name: "Qwen3.8 27B Vision Code",
+            provider: "Alibaba • Free Key",
+            category: .coding,
+            description: "Coding multimodale di ultima generazione: analizza screenshot UI e genera codice completo.",
+            supportsVision: true,
+            supportsReasoning: false,
+            contextWindow: "262K",
+            isFree: true,
+            worksWithoutKey: false
+        ),
+        AIModelInfo(
+            id: "mistralai/devstral-small:free",
+            name: "Devstral Small",
+            provider: "Mistral • Free Key",
+            category: .coding,
+            description: "Modello di sviluppo ottimizzato per analisi repository, bug-fixing e script.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: false
+        ),
+
+        // Flagship FREE Models
+        AIModelInfo(
+            id: "openai",
+            name: "GPT-5 Nano / GPT-4o",
+            provider: "OpenAI • Zero-Key",
+            category: .flagship,
+            description: "Modello principale gratuito per chat generalista, ragionamento e visione senza API key.",
+            supportsVision: true,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "openai-large",
+            name: "GPT-4.1",
+            provider: "OpenAI • Zero-Key",
+            category: .flagship,
+            description: "Modello di punta ad alta precisione con contesto 1M per progetti complessi e UI Vision.",
+            supportsVision: true,
+            supportsReasoning: false,
+            contextWindow: "1M",
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "deepseek",
+            name: "DeepSeek V3.1",
+            provider: "DeepSeek • Zero-Key",
+            category: .flagship,
+            description: "Modello generalista e full-stack di nuova generazione con risposte profonde e accurate.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "gemini",
+            name: "Gemini 2.5 Flash Lite",
+            provider: "Google • Zero-Key",
+            category: .flagship,
+            description: "Comprensione multimodale rapida e finestra di contesto estesa fino a 1M.",
+            supportsVision: true,
+            supportsReasoning: false,
+            contextWindow: "1M",
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "mistral",
+            name: "Mistral Small 3.2 (24B)",
+            provider: "Mistral • Zero-Key",
+            category: .flagship,
+            description: "Modello europeo multilingua con ottimo supporto per l'italiano e istruzioni strutturate.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "openrouter/free",
+            name: "OpenRouter Auto Free",
+            provider: "OpenRouter • Free Key",
+            category: .flagship,
+            description: "Router automatico che sceglie in tempo reale il miglior modello :free disponibile.",
+            supportsVision: true,
+            supportsReasoning: true,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: false
         ),
 
         // Reasoning FREE Models
         AIModelInfo(
-            id: "o3-mini",
-            name: "o3-mini",
-            provider: "OpenAI / FreeLLM",
+            id: "openai-reasoning",
+            name: "OpenAI o4-mini",
+            provider: "OpenAI • Zero-Key",
             category: .reasoning,
-            description: "Ragionamento logico avanzato step-by-step per matematica, scienza e codice.",
-            supportsVision: false,
-            supportsReasoning: true,
-            contextWindow: "200K",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "o4-mini",
-            name: "o4-mini",
-            provider: "OpenAI / FreeLLM",
-            category: .reasoning,
-            description: "Ragionamento rapido multimodale ottimizzato per problemi analitici.",
+            description: "Ragionamento logico avanzato step-by-step per algoritmi, matematica e debug.",
             supportsVision: true,
             supportsReasoning: true,
             contextWindow: "200K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: true
         ),
         AIModelInfo(
-            id: "deepseek-r1",
+            id: "thinkingmachines/inkling:free",
+            name: "Thinking Machines Inkling",
+            provider: "Thinking Machines • Free Key",
+            category: .reasoning,
+            description: "Modello MoE multimodale con 1M di contesto per ragionamento profondo su intere codebase.",
+            supportsVision: true,
+            supportsReasoning: true,
+            contextWindow: "1M",
+            isFree: true,
+            worksWithoutKey: false
+        ),
+        AIModelInfo(
+            id: "deepseek/deepseek-r1:free",
             name: "DeepSeek R1",
-            provider: "DeepSeek / FreeLLM",
+            provider: "DeepSeek • Free Key",
             category: .reasoning,
-            description: "Catena di pensiero visibile per problemi scientifici e algoritmici.",
+            description: "Catena di pensiero visibile (<think>) per problemi algoritmici e scientifici.",
             supportsVision: false,
             supportsReasoning: true,
             contextWindow: "128K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: false
         ),
         AIModelInfo(
-            id: "qwq-32b",
+            id: "qwen/qwq-32b:free",
             name: "Qwen QwQ 32B",
-            provider: "Alibaba / FreeLLM",
+            provider: "Alibaba • Free Key",
             category: .reasoning,
-            description: "Modello open-weights focalizzato su deduzione logica e problem solving.",
+            description: "Modello open-weights focalizzato su deduzione logica e problem solving avanzato.",
             supportsVision: false,
             supportsReasoning: true,
             contextWindow: "128K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: false
         ),
 
-        // Fast FREE Models
+        // Fast & Web Search FREE Models
         AIModelInfo(
-            id: "gpt-4o-mini",
-            name: "GPT-4o mini",
-            provider: "OpenAI / FreeLLM",
+            id: "openai-fast",
+            name: "GPT-4.1 Nano",
+            provider: "OpenAI • Zero-Key",
             category: .fast,
-            description: "Risposte istantanee a bassissima latenza per attività quotidiane e vision.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "gpt-4.1-mini",
-            name: "GPT-4.1 mini",
-            provider: "OpenAI / FreeLLM",
-            category: .fast,
-            description: "Velocità elevata con supporto contesto lungo e qualità superiore.",
-            supportsVision: true,
-            supportsReasoning: false,
-            contextWindow: "1M",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "gpt-4.1-nano",
-            name: "GPT-4.1 nano",
-            provider: "OpenAI / FreeLLM",
-            category: .fast,
-            description: "Il modello più rapido e leggero della famiglia GPT-4.1.",
+            description: "Risposte istantanee a bassissima latenza per attività quotidiane e chat veloci.",
             supportsVision: false,
             supportsReasoning: false,
             contextWindow: "1M",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: true
         ),
         AIModelInfo(
-            id: "gemini-2.5-flash",
-            name: "Gemini 2.5 Flash",
-            provider: "Google / FreeLLM",
+            id: "searchgpt",
+            name: "SearchGPT (Web Live)",
+            provider: "Pollinations • Zero-Key",
             category: .fast,
-            description: "Streaming ultra-rapido con capacità di ragionamento e visione.",
-            supportsVision: true,
-            supportsReasoning: true,
-            contextWindow: "1M",
-            isFree: true
+            description: "Motore AI connesso al web per documentazione, librerie e notizie aggiornate in tempo reale.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: true
         ),
         AIModelInfo(
-            id: "gemini-2.0-flash",
+            id: "roblox-rp",
+            name: "Llama 3.1 8B Fast",
+            provider: "Meta • Zero-Key",
+            category: .fast,
+            description: "Conversazione leggera, fluida e ultra-reattiva senza chiave API.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "phi",
+            name: "Microsoft Phi-4",
+            provider: "Microsoft • Zero-Key",
+            category: .fast,
+            description: "Modello compatto ad alta efficienza per sintesi, logica e domande rapide.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "google/gemini-2.0-flash-exp:free",
             name: "Gemini 2.0 Flash",
-            provider: "Google / FreeLLM",
+            provider: "Google • Free Key",
             category: .fast,
-            description: "Modello multimodale reattivo per chat istantanee e analisi documenti.",
+            description: "Streaming ultra-rapido multimodale per analisi documenti e immagini su OpenRouter.",
             supportsVision: true,
             supportsReasoning: false,
             contextWindow: "1M",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "claude-3-5-haiku",
-            name: "Claude 3.5 Haiku",
-            provider: "Anthropic / FreeLLM",
-            category: .fast,
-            description: "Risposte fulminee e concise ideale per sintesi e chat vocali.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "200K",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "grok-3-mini",
-            name: "Grok 3 mini",
-            provider: "xAI / FreeLLM",
-            category: .fast,
-            description: "Ragionamento veloce e diretto per domande tecniche e logiche.",
-            supportsVision: false,
-            supportsReasoning: true,
-            contextWindow: "131K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: false
         ),
 
-        // Coding FREE Models
+        // Open Source & Specialized FREE Models
         AIModelInfo(
-            id: "qwen-2.5-coder-32b",
-            name: "Qwen 2.5 Coder 32B",
-            provider: "Alibaba / FreeLLM",
-            category: .coding,
-            description: "Specializzato in generazione codice Swift, Python, TypeScript e debug.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "128K",
-            isFree: true
-        ),
-        AIModelInfo(
-            id: "codestral-latest",
-            name: "Codestral",
-            provider: "Mistral / FreeLLM",
-            category: .coding,
-            description: "Ottimizzato per completamento software, refactoring e architettura.",
-            supportsVision: false,
-            supportsReasoning: false,
-            contextWindow: "256K",
-            isFree: true
-        ),
-
-        // Open Source FREE Models
-        AIModelInfo(
-            id: "llama-3.3-70b",
+            id: "meta-llama/llama-3.3-70b-instruct:free",
             name: "Llama 3.3 70B",
-            provider: "Meta / FreeLLM",
+            provider: "Meta • Free Key",
             category: .openSource,
-            description: "Modello open-weights versatile e bilanciato per conversazioni naturali.",
+            description: "Modello open-weights versatile e bilanciato per conversazioni naturali e analisi.",
             supportsVision: false,
             supportsReasoning: false,
             contextWindow: "128K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: false
         ),
         AIModelInfo(
-            id: "llama-3.1-405b",
-            name: "Llama 3.1 405B",
-            provider: "Meta / FreeLLM",
+            id: "google/gemma-3-27b-it:free",
+            name: "Gemma 3 27B",
+            provider: "Google • Free Key",
             category: .openSource,
-            description: "Modello open-weights su larga scala per ragionamento e sintesi avanzata.",
-            supportsVision: false,
+            description: "Modello aperto multimodale ad alte prestazioni con ottimo supporto multilingua.",
+            supportsVision: true,
             supportsReasoning: false,
             contextWindow: "128K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: false
         ),
         AIModelInfo(
-            id: "mistral-large",
-            name: "Mistral Large",
-            provider: "Mistral / FreeLLM",
+            id: "bidara",
+            name: "NASA BIDARA",
+            provider: "NASA • Zero-Key",
             category: .openSource,
-            description: "Modello europeo multilingua ad alta precisione per analisi e scrittura.",
+            description: "Assistente scientifico specializzato in ricerca, biologia e progettazione biomimetica.",
             supportsVision: false,
             supportsReasoning: false,
             contextWindow: "128K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: true
+        ),
+        AIModelInfo(
+            id: "unity",
+            name: "Unity Creative",
+            provider: "Pollinations • Zero-Key",
+            category: .openSource,
+            description: "Modello creativo per storytelling, brainstorming e scrittura libera senza key.",
+            supportsVision: false,
+            supportsReasoning: false,
+            contextWindow: "128K",
+            isFree: true,
+            worksWithoutKey: true
         )
     ]
 
@@ -378,34 +413,45 @@ struct AIModelInfo: Identifiable, Hashable, Codable, Sendable {
             return existing
         }
         let lower = id.lowercased()
-        let isReasoning = lower.contains("r1") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4") || lower.contains("think") || lower.contains("qwq") || lower.contains("reason")
-        let isVision = lower.contains("4o") || lower.contains("4.1") || lower.contains("vision") || lower.contains("gemini") || lower.contains("claude-3") || lower.contains("claude-4") || lower.contains("vl")
-        let isCoding = lower.contains("coder") || lower.contains("codestral") || lower.contains("sonnet") || lower.contains("devstral")
-        let isFast = lower.contains("mini") || lower.contains("flash") || lower.contains("haiku") || lower.contains("nano") || lower.contains("8b") || lower.contains("lite")
+        let isReasoning = lower.contains("r1") || lower.contains("o1") || lower.contains("o3") || lower.contains("o4") || lower.contains("think") || lower.contains("qwq") || lower.contains("reason") || lower.contains("inkling")
+        let isVision = lower.contains("4o") || lower.contains("4.1") || lower.contains("vision") || lower.contains("gemini") || lower.contains("claude") || lower.contains("gemma-3") || lower.contains("vl") || lower.contains("qwen3.8")
+        let isCoding = lower.contains("coder") || lower.contains("codestral") || lower.contains("devstral") || lower.contains("code")
+        let isFast = lower.contains("mini") || lower.contains("flash") || lower.contains("haiku") || lower.contains("nano") || lower.contains("fast") || lower.contains("8b") || lower.contains("lite") || lower.contains("search")
 
         let category: ModelCategory
-        if isReasoning { category = .reasoning }
-        else if isCoding { category = .coding }
+        if isCoding { category = .coding }
+        else if isReasoning { category = .reasoning }
         else if isFast { category = .fast }
-        else if lower.contains("gpt") || lower.contains("claude") || lower.contains("gemini") { category = .flagship }
+        else if lower.contains("gpt") || lower.contains("openai") || lower.contains("gemini") || lower.contains("deepseek") { category = .flagship }
         else { category = .openSource }
+
+        let zeroKeyIDs: Set<String> = [
+            "openai", "openai-fast", "openai-large", "openai-reasoning",
+            "qwen-coder", "deepseek", "gemini", "searchgpt",
+            "mistral", "roblox-rp", "phi", "bidara", "unity"
+        ]
+        let isZeroKey = zeroKeyIDs.contains(lower)
 
         let displayName = id
             .replacingOccurrences(of: ":free", with: "")
+            .components(separatedBy: "/").last?
             .replacingOccurrences(of: "-", with: " ")
             .replacingOccurrences(of: "_", with: " ")
-            .capitalized
+            .capitalized ?? id
 
         return AIModelInfo(
             id: id,
             name: displayName,
-            provider: "FreeLLMAPI",
+            provider: isZeroKey ? "Zero-Key Cloud" : "FREE Catalog",
             category: category,
-            description: "Modello FREE rilevato automaticamente da freellmapi.co/models.",
+            description: isZeroKey
+                ? "Modello gratuito pronto all'uso senza API key."
+                : "Modello FREE sincronizzato (compatibile anche con fallback Zero-Key).",
             supportsVision: isVision,
             supportsReasoning: isReasoning,
             contextWindow: "128K",
-            isFree: true
+            isFree: true,
+            worksWithoutKey: isZeroKey
         )
     }
 }
@@ -438,11 +484,11 @@ struct PromptSuggestion: Identifiable, Sendable {
 
     static let defaults: [PromptSuggestion] = [
         PromptSuggestion(
-            icon: "sparkles",
-            title: "Analizza un'idea",
-            subtitle: "Strategia, rischi e piano d'azione",
-            prompt: "Analizza in modo approfondito questa idea e crea un piano pratico passo dopo passo: ",
-            tint: .teal
+            icon: "hammer.fill",
+            title: "Crea Web App Artifact",
+            subtitle: "HTML/JS interattivo con anteprima live",
+            prompt: "Crea una web app completa e interattiva in un singolo file HTML con CSS moderno e JavaScript che ",
+            tint: .indigo
         ),
         PromptSuggestion(
             icon: "chevron.left.forwardslash.chevron.right",
@@ -452,18 +498,49 @@ struct PromptSuggestion: Identifiable, Sendable {
             tint: .blue
         ),
         PromptSuggestion(
+            icon: "sparkles",
+            title: "Analizza un'idea",
+            subtitle: "Strategia, rischi e piano d'azione",
+            prompt: "Analizza in modo approfondito questa idea e crea un piano pratico passo dopo passo: ",
+            tint: .teal
+        ),
+        PromptSuggestion(
             icon: "doc.text.magnifyingglass",
             title: "Riassumi e spiega",
             subtitle: "Concetti complessi resi semplici",
             prompt: "Spiegami in modo chiaro, strutturato e con esempi pratici il seguente argomento: ",
             tint: .purple
+        )
+    ]
+
+    static let codingDefaults: [PromptSuggestion] = [
+        PromptSuggestion(
+            icon: "play.rectangle.fill",
+            title: "Artifact UI Interattivo",
+            subtitle: "Dashboard, calcolatrice o mini-app live",
+            prompt: "Costruisci un'interfaccia interattiva completa e responsive in un unico blocco ```html con CSS moderno e JS funzionante per: ",
+            tint: .indigo
         ),
         PromptSuggestion(
-            icon: "lightbulb.max",
-            title: "Brainstorming creativo",
-            subtitle: "10 spunti originali ad alto impatto",
-            prompt: "Genera 10 idee originali e concrete con pro, contro e prossimi passi per: ",
+            icon: "swift",
+            title: "Modulo SwiftUI iOS",
+            subtitle: "Codice compilabile zero-placeholder",
+            prompt: "Implementa in SwiftUI completo e compilabile (senza placeholder) una vista iOS moderna per: ",
             tint: .orange
+        ),
+        PromptSuggestion(
+            icon: "point.3.connected.trianglepath.dotted",
+            title: "Architettura & Mermaid",
+            subtitle: "Diagramma di flusso + struttura file",
+            prompt: "Progetta l'architettura software completa includendo un diagramma ```mermaid e il codice dei moduli principali per: ",
+            tint: .teal
+        ),
+        PromptSuggestion(
+            icon: "ladybug.fill",
+            title: "Debug & Refactoring",
+            subtitle: "Analisi bug, sicurezza e ottimizzazione",
+            prompt: "Analizza questo codice, individua bug, problemi di concorrenza o performance e fornisci la versione corretta completa:\n\n",
+            tint: .pink
         )
     ]
 }
@@ -525,6 +602,9 @@ final class AppSettings {
     var webContextMode: Bool {
         didSet { UserDefaults.standard.set(webContextMode, forKey: "llm.webContextMode") }
     }
+    var codingStudioMode: Bool {
+        didSet { UserDefaults.standard.set(codingStudioMode, forKey: "llm.codingStudioMode") }
+    }
 
     init() {
         let defaults = UserDefaults.standard
@@ -542,9 +622,18 @@ final class AppSettings {
             defaults.set(Self.defaultCloudEndpoint, forKey: "llm.baseURL")
         }
         self.apiKey = defaults.string(forKey: "llm.apiKey") ?? ""
-        self.selectedModelId = defaults.string(forKey: "llm.selectedModelId") ?? "gpt-4o"
+
+        let savedModel = defaults.string(forKey: "llm.selectedModelId") ?? "openai"
+        let deprecatedModels = ["gpt-4o", "claude-3-7-sonnet", "claude-hybridspace"]
+        if deprecatedModels.contains(savedModel.lowercased()) && self.baseURL.lowercased().contains("pollinations.ai") {
+            self.selectedModelId = "openai"
+            defaults.set("openai", forKey: "llm.selectedModelId")
+        } else {
+            self.selectedModelId = savedModel
+        }
+
         self.temperature = defaults.object(forKey: "llm.temperature") as? Double ?? 0.7
-        self.maxTokens = defaults.object(forKey: "llm.maxTokens") as? Int ?? 4096
+        self.maxTokens = defaults.object(forKey: "llm.maxTokens") as? Int ?? 2048
         self.enableStreaming = defaults.object(forKey: "llm.enableStreaming") as? Bool ?? true
         self.autoGenerateTitles = defaults.object(forKey: "llm.autoGenerateTitles") as? Bool ?? true
         self.customInstructionsEnabled = defaults.bool(forKey: "llm.customInstructionsEnabled")
@@ -557,11 +646,16 @@ final class AppSettings {
         self.speechRate = defaults.object(forKey: "llm.speechRate") as? Double ?? 0.52
         self.deepReasoningMode = defaults.bool(forKey: "llm.deepReasoningMode")
         self.webContextMode = defaults.bool(forKey: "llm.webContextMode")
+        self.codingStudioMode = defaults.bool(forKey: "llm.codingStudioMode")
+    }
+
+    var isZeroKeyPollinationsMode: Bool {
+        baseURL.lowercased().contains("pollinations.ai") && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var isCloudFreeMode: Bool {
         let lower = baseURL.lowercased()
-        return lower.contains("pollinations.ai") || lower.contains("freellmapi.co") || lower.contains("openrouter.ai")
+        return lower.contains("pollinations.ai") || lower.contains("freellmapi.co") || lower.contains("openrouter.ai") || lower.contains("groq.com") || lower.contains("generativelanguage.googleapis.com")
     }
 
     var preferredColorScheme: ColorScheme? {
@@ -576,6 +670,20 @@ final class AppSettings {
         var parts: [String] = [
             "Sei un assistente AI avanzato, preciso, chiaro e collaborativo. Rispondi nella lingua dell'utente usando Markdown ben formattato quando appropriato."
         ]
+
+        if codingStudioMode {
+            parts.append("""
+            MODALITÀ CLAUDE CODING STUDIO & ARTIFACTS ATTIVA:
+            Agisci come un Principal Software Engineer e UI Architect di livello senior.
+            1. Scrivi SEMPRE codice completo, funzionante, pulito e pronto all'uso (mai placeholder come '// TODO', '// implement here' o codice troncato).
+            2. Quando l'utente chiede un'interfaccia web, una mini-app, una dashboard, un gioco, un grafico o un diagramma:
+               - Per app web/UI interattive, produci un singolo blocco ```html autocontenuto (con <style> e <script> interni) oppure ```jsx (componente React con classi Tailwind CSS) così da renderizzarsi subito nell'Anteprima Live Artifact.
+               - Per grafici vettoriali, usa ```svg autocontenuto.
+               - Per diagrammi di flusso, architettura o sequenza, usa ```mermaid valido.
+            3. Per codice iOS / SwiftUI, usa API moderne (iOS 18+, Swift Concurrency, @Observable, SwiftData) con gestione completa degli edge-case.
+            4. Spiega brevemente le scelte architetturali chiave e lascia che l'Artifact parli da solo.
+            """)
+        }
 
         if customInstructionsEnabled {
             if !aboutUserPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

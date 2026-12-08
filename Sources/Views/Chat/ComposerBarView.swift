@@ -26,10 +26,48 @@ struct ComposerBarView: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            // Claude Coding Studio Quick Actions Bar (when Coding Mode is ON)
+            if settings.codingStudioMode {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        codingActionPill(title: "Web App / UI", icon: "play.rectangle.fill") {
+                            inputText = "Crea una web app interattiva completa in un unico blocco ```html con CSS moderno e JS per: "
+                            isFocused = true
+                        }
+                        codingActionPill(title: "SwiftUI", icon: "swift") {
+                            inputText = "Scrivi codice SwiftUI completo e compilabile (zero placeholder) per: "
+                            isFocused = true
+                        }
+                        codingActionPill(title: "Debug & Fix", icon: "ladybug.fill") {
+                            inputText = "Trova la causa del bug, spiega il problema e fornisci il codice corretto completo:\n\n"
+                            isFocused = true
+                        }
+                        codingActionPill(title: "Architettura", icon: "point.3.connected.trianglepath.dotted") {
+                            inputText = "Progetta l'architettura con diagramma ```mermaid e struttura modulare per: "
+                            isFocused = true
+                        }
+                        codingActionPill(title: "Code Review", icon: "checkmark.shield.fill") {
+                            inputText = "Esegui una code review approfondita su sicurezza, performance e edge-case:\n\n"
+                            isFocused = true
+                        }
+                        codingActionPill(title: "Unit Test", icon: "testtube.2") {
+                            inputText = "Scrivi una suite completa di unit test coprendo casi normali ed edge-case per:\n\n"
+                            isFocused = true
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+
             // Attachment & Active Mode Chips
-            if !attachments.isEmpty || settings.deepReasoningMode || settings.webContextMode {
+            if !attachments.isEmpty || settings.codingStudioMode || settings.deepReasoningMode || settings.webContextMode {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
+                        if settings.codingStudioMode {
+                            modeChip(title: "Coding Studio", icon: "chevron.left.forwardslash.chevron.right", tint: .indigo) {
+                                settings.codingStudioMode = false
+                            }
+                        }
                         if settings.deepReasoningMode {
                             modeChip(title: "Ragionamento", icon: "brain.head.profile", tint: .purple) {
                                 settings.deepReasoningMode = false
@@ -76,6 +114,10 @@ struct ComposerBarView: View {
 
                         Divider()
 
+                        Toggle(isOn: Bindable(settings).codingStudioMode) {
+                            Label("Coding Studio & Artifacts", systemImage: "chevron.left.forwardslash.chevron.right")
+                        }
+
                         Toggle(isOn: Bindable(settings).deepReasoningMode) {
                             Label("Ragionamento Profondo", systemImage: "brain.head.profile")
                         }
@@ -96,7 +138,7 @@ struct ComposerBarView: View {
                         if speech.isRecording {
                             liveDictationOverlay
                         } else {
-                            TextField("Chiedi qualcosa...", text: $inputText, axis: .vertical)
+                            TextField(settings.codingStudioMode ? "Descrivi codice, app o bug da risolvere..." : "Chiedi qualcosa...", text: $inputText, axis: .vertical)
                                 .lineLimit(1...6)
                                 .focused($isFocused)
                                 .textFieldStyle(.plain)
@@ -249,6 +291,25 @@ struct ComposerBarView: View {
         }
         .padding(.vertical, 9)
         .padding(.leading, 14)
+    }
+
+    private func codingActionPill(title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button {
+            HapticManager.shared.selection(enabled: settings.hapticsEnabled)
+            action()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.caption2.bold())
+                Text(title)
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .liquidGlassCapsule(interactive: true)
+        }
+        .buttonStyle(.plain)
     }
 
     private func modeChip(title: String, icon: String, tint: Color, onRemove: @escaping () -> Void) -> some View {

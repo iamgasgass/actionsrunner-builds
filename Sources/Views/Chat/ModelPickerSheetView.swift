@@ -9,11 +9,13 @@ struct ModelPickerSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var selectedCategory: ModelCategory? = nil
+    @State private var onlyZeroKey = false
     @State private var customModelInput = ""
     @State private var isRefreshing = false
 
     var filteredModels: [AIModelInfo] {
         models.filter { model in
+            if onlyZeroKey && !model.worksWithoutKey { return false }
             let matchesCategory = (selectedCategory == nil || model.category == selectedCategory)
             if !matchesCategory { return false }
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -29,11 +31,11 @@ struct ModelPickerSheetView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // Free Models Live Sync Header Pill
+                    // Free Models Status Banner
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.seal.fill")
                             .foregroundStyle(.green)
-                        Text("\(models.count) modelli FREE disponibili (freellmapi.co/models)")
+                        Text("\(models.count) modelli FREE • Tutti compatibili Zero-Key & Free Key")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -43,28 +45,47 @@ struct ModelPickerSheetView: View {
                     .liquidGlassCapsule(interactive: false, tint: .green)
                     .padding(.horizontal)
 
-                    // Category Filter Pills
+                    // Category & Zero-Key Filter Pills
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            categoryPill(title: "Tutti (\(models.count))", category: nil)
+                            filterPill(
+                                title: "Tutti (\(models.count))",
+                                isActive: selectedCategory == nil && !onlyZeroKey
+                            ) {
+                                selectedCategory = nil
+                                onlyZeroKey = false
+                            }
+
+                            filterPill(
+                                title: "Senza Key (\(models.filter(\.worksWithoutKey).count))",
+                                isActive: onlyZeroKey
+                            ) {
+                                onlyZeroKey.toggle()
+                            }
+
                             ForEach(ModelCategory.allCases, id: \.self) { cat in
                                 let count = models.filter { $0.category == cat }.count
                                 if count > 0 {
-                                    categoryPill(title: "\(cat.rawValue) (\(count))", category: cat)
+                                    filterPill(
+                                        title: "\(cat.rawValue) (\(count))",
+                                        isActive: selectedCategory == cat
+                                    ) {
+                                        selectedCategory = (selectedCategory == cat) ? nil : cat
+                                    }
                                 }
                             }
                         }
                         .padding(.horizontal)
                     }
 
-                    // Custom Model ID Quick Input (for any freellmapi backend model)
+                    // Custom Model ID Quick Input
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("ID Modello Personalizzato (FreeLLMAPI)")
+                        Text("ID Modello Personalizzato")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
 
                         HStack(spacing: 8) {
-                            TextField("es. gpt-4o, deepseek-r1, claude-3-7-sonnet...", text: $customModelInput)
+                            TextField("es. openai, qwen-coder, searchgpt, openrouter/free...", text: $customModelInput)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .font(.subheadline.monospaced())
@@ -116,7 +137,7 @@ struct ModelPickerSheetView: View {
             }
             .background(AuroraGlassBackdrop(style: settings.glassBackdropStyle))
             .searchable(text: $searchText, prompt: "Cerca modello AI FREE...")
-            .navigationTitle("Modelli FREE")
+            .navigationTitle("Modelli FREE 2026")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -141,21 +162,20 @@ struct ModelPickerSheetView: View {
         }
     }
 
-    private func categoryPill(title: String, category: ModelCategory?) -> some View {
-        let isSelected = selectedCategory == category
-        return Button {
+    private func filterPill(title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button {
             withAnimation(.spring(response: 0.28)) {
-                selectedCategory = category
+                action()
             }
             HapticManager.shared.selection(enabled: settings.hapticsEnabled)
         } label: {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(isSelected ? .white : .primary)
+                .foregroundStyle(isActive ? .white : .primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background {
-                    if isSelected {
+                    if isActive {
                         Capsule().fill(Color.accentColor)
                     }
                 }
@@ -179,9 +199,8 @@ struct ModelPickerSheetView: View {
                             .font(.headline)
                             .foregroundStyle(.primary)
 
-                        if model.isFree {
-                            badge("FREE", tint: .green)
-                        }
+                        badge(model.worksWithoutKey ? "ZERO-KEY" : "FREE", tint: model.worksWithoutKey ? .green : .teal)
+
                         if model.supportsReasoning {
                             badge("Reasoning", tint: .purple)
                         }

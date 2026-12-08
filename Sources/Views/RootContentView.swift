@@ -142,7 +142,11 @@ struct RootContentView: View {
             }
         }
         .sheet(item: $activeCanvas) { payload in
-            CanvasArtifactSheet(language: payload.language, code: payload.code)
+            ArtifactStudioSheet(
+                language: payload.language,
+                code: payload.code,
+                settings: settings
+            )
         }
     }
 
@@ -295,24 +299,48 @@ struct RootContentView: View {
                     .font(.title2.bold())
                     .multilineTextAlignment(.center)
 
-                Button {
-                    showModelPicker = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 7, height: 7)
-                        Text(settings.isCloudFreeMode ? "\(availableModels.count) Modelli FREE pronti • Zero Server" : (isServerReachable ? "FreeLLMAPI Connesso" : "Configura endpoint"))
-                            .font(.caption.weight(.medium))
-                        Image(systemName: "chevron.right")
-                            .font(.caption2)
+                HStack(spacing: 8) {
+                    Button {
+                        showModelPicker = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 7, height: 7)
+                            Text("\(availableModels.count) Modelli FREE")
+                                .font(.caption.weight(.medium))
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .liquidGlassCapsule(interactive: true)
                     }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .liquidGlassCapsule(interactive: true)
+                    .buttonStyle(.plain)
+
+                    Button {
+                        HapticManager.shared.selection(enabled: settings.hapticsEnabled)
+                        withAnimation(.spring(response: 0.3)) {
+                            settings.codingStudioMode.toggle()
+                            if settings.codingStudioMode && settings.selectedModelId == "openai" {
+                                settings.selectedModelId = "qwen-coder"
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                .font(.caption2.bold())
+                            Text(settings.codingStudioMode ? "Coding ON" : "Coding Mode")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(settings.codingStudioMode ? Color.indigo : .secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .liquidGlassCapsule(interactive: true, tint: settings.codingStudioMode ? .indigo : nil)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
             Spacer()
@@ -320,7 +348,7 @@ struct RootContentView: View {
             // Horizontal Prompt Suggestions
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(PromptSuggestion.defaults) { item in
+                    ForEach(settings.codingStudioMode ? PromptSuggestion.codingDefaults : PromptSuggestion.defaults) { item in
                         Button {
                             HapticManager.shared.selection(enabled: settings.hapticsEnabled)
                             inputText = item.prompt
