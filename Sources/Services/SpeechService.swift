@@ -66,10 +66,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
             let inputNode = audioEngine.inputNode
             let recordingFormat = inputNode.outputFormat(forBus: 0)
 
-            inputNode.removeTap(onBus: 0)
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-                request.append(buffer)
-                let level = Self.computeNormalizedRMS(buffer: buffer)
+            Self.installAudioTap(on: inputNode, format: recordingFormat, request: request) { [weak self] level in
                 Task { @MainActor [weak self] in
                     self?.audioLevel = level
                 }
@@ -186,6 +183,21 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
             self.isSpeaking = false
             self.speakingMessageId = nil
             self.onSpeechFinished = nil
+        }
+    }
+
+    /// Nonisolated CoreAudio tap setup so realtime audio threads never capture @MainActor self
+    private nonisolated static func installAudioTap(
+        on inputNode: AVAudioInputNode,
+        format: AVAudioFormat,
+        request: SFSpeechAudioBufferRecognitionRequest,
+        onLevel: @escaping @Sendable (CGFloat) -> Void
+    ) {
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+            let level = computeNormalizedRMS(buffer: buffer)
+            onLevel(level)
         }
     }
 

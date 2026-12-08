@@ -444,7 +444,7 @@ struct ArtifactStudioSheet: View {
         }
     }
 
-    private static func extractFencedCode(from text: String) -> String {
+    private nonisolated static func extractFencedCode(from text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let firstFence = trimmed.range(of: "```") else {
             return trimmed

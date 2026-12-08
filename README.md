@@ -80,3 +80,9 @@ open LiquidGPT.xcodeproj
 - **Caricamento Asincrono & Ricerca Pre-indicizzata (`ChatModels` + `ModelPickerSheetView`)**: decodifica off-main-thread del catalogo JSON da 436 modelli (`freellmapi.co/models`), indice di ricerca precomputato e sezione **Recenti** per i modelli usati più spesso.
 - **Connection Pooling & Diagnostica Localhost (`FreeLLMService`)**: sessione HTTP/2 ottimizzata, header `HTTP-Referer` / `X-Title` per OpenRouter/FreeLLMAPI e avviso diagnostico guidato se si tenta di usare `localhost:3001` da iPhone fisico invece dell'IP LAN del Mac.
 - **Elaborazione Allegati Off-Main-Thread & Release Whole-Module**: estrazione PDF e compressione immagini Vision su `Task.detached`, impostazioni voce TTS collegate alle bolle messaggio e compilazione Release `wholemodule` in `project.yml`.
+
+
+## Compatibilità Xcode 27 / 26 & Swift 6.4 (v11)
+- **Strict Concurrency & Swift 6.4 Ready**: tutte le operazioni background (`Task.detached` per compressione immagini Vision, estrazione PDF e tap realtime `AVAudioEngine` in `SpeechService`) sono isolate con funzioni `nonisolated` sicure per compilare senza errori né warning su **Xcode 27.x (Swift 6.4)** e **Xcode 26.x (Swift 6.2)**.
+- **Workflow GitHub Actions Aggiornato (`.github/workflows/build.yml`)**: rilevamento automatico della versione `CFBundleShortVersionString` più alta tra tutte le installazioni di Xcode presenti sul runner `macos-latest` (`macos-26` / Xcode 27.x).
+- **Build Release Ottimizzata (`project.yml`)**: `SWIFT_COMPILATION_MODE: wholemodule`, `DEAD_CODE_STRIPPING: YES`, `COMPILER_INDEX_STORE_ENABLE: NO` e `ASSETCATALOG_COMPILER_OPTIMIZATION: space` per build più veloci e `.ipa` più leggero.

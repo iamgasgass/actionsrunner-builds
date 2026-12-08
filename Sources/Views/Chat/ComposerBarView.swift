@@ -372,7 +372,7 @@ struct ComposerBarView: View {
         }
     }
 
-    private static func compressImageForVision(_ image: UIImage) -> Data? {
+    private nonisolated static func compressImageForVision(_ image: UIImage) -> Data? {
         let maxDimension: CGFloat = 1280
         let size = image.size
         let scale = min(1.0, maxDimension / max(size.width, size.height))
@@ -385,7 +385,7 @@ struct ComposerBarView: View {
         return resized.jpegData(compressionQuality: 0.78)
     }
 
-    private static func extractDocumentAttachment(from url: URL) -> PendingAttachment? {
+    private nonisolated static func extractDocumentAttachment(from url: URL) -> PendingAttachment? {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
 
