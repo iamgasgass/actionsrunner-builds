@@ -22,6 +22,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "it-IT")) ?? SFSpeechRecognizer()
     private let synthesizer = AVSpeechSynthesizer()
     private var onSpeechFinished: (@MainActor () -> Void)?
+    private var onSilenceDetected: (@MainActor () -> Void)?
 
     override private init() {
         super.init()
@@ -33,23 +34,29 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     func startRecording(onFinalSilence: (@MainActor () -> Void)? = nil) {
         stopSpeaking()
         stopRecording()
+        self.onSilenceDetected = onFinalSilence
 
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard status == .authorized else {
                     self.permissionDenied = true
+                    self.onSilenceDetected = nil
                     return
                 }
-                self.beginAudioSession(onFinalSilence: onFinalSilence)
+                self.beginAudioSession()
             }
         }
     }
 
-    private func beginAudioSession(onFinalSilence: (@MainActor () -> Void)?) {
+    private func beginAudioSession() {
         do {
             let session = AVAudioSession.sharedInstance()
+            #if compiler(>=6.2)
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
+            #else
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetooth])
+            #endif
             try session.setActive(true, options: .notifyOthersOnDeactivation)
 
             let request = SFSpeechAudioBufferRecognitionRequest()
@@ -80,10 +87,10 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
                     if let result {
                         self.transcribedText = result.bestTranscription.formattedString
                         self.silenceTimer?.invalidate()
-                        if let onFinalSilence, !self.transcribedText.isEmpty {
-                            self.silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.65, repeats: false) { _ in
-                                Task { @MainActor in
-                                    onFinalSilence()
+                        if self.onSilenceDetected != nil, !self.transcribedText.isEmpty {
+                            self.silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.65, repeats: false) { [weak self] _ in
+                                Task { @MainActor [weak self] in
+                                    self?.onSilenceDetected?()
                                 }
                             }
                         }
@@ -101,6 +108,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     func stopRecording() {
         silenceTimer?.invalidate()
         silenceTimer = nil
+        onSilenceDetected = nil
         if audioEngine.isRunning {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
@@ -173,7 +181,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechSynthesizer) {
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor in
             self.isSpeaking = false
             self.speakingMessageId = nil

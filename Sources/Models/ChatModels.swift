@@ -615,17 +615,19 @@ final class AppSettings {
             "https://freellmapi.co",
             "https://freellmapi.co/models"
         ]
+        let initialBaseURL: String
         if let savedBase, !savedBase.isEmpty, !legacyReadOnlyEndpoints.contains(savedBase.lowercased()) {
-            self.baseURL = savedBase
+            initialBaseURL = savedBase
         } else {
-            self.baseURL = Self.defaultCloudEndpoint
+            initialBaseURL = Self.defaultCloudEndpoint
             defaults.set(Self.defaultCloudEndpoint, forKey: "llm.baseURL")
         }
+        self.baseURL = initialBaseURL
         self.apiKey = defaults.string(forKey: "llm.apiKey") ?? ""
 
         let savedModel = defaults.string(forKey: "llm.selectedModelId") ?? "openai"
         let deprecatedModels = ["gpt-4o", "claude-3-7-sonnet", "claude-hybridspace"]
-        if deprecatedModels.contains(savedModel.lowercased()) && self.baseURL.lowercased().contains("pollinations.ai") {
+        if deprecatedModels.contains(savedModel.lowercased()) && initialBaseURL.lowercased().contains("pollinations.ai") {
             self.selectedModelId = "openai"
             defaults.set("openai", forKey: "llm.selectedModelId")
         } else {
