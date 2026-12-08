@@ -92,3 +92,14 @@ Le versioni precedenti hanno sperimentato alias Pollinations e provider gratuiti
 
 ### Limite noto della Classic API
 Classic Zero-Key non è un aggregatore per tutti i 436 modelli. La lista remota pubblica corrente espone solo `openai-fast` per l'accesso anonimo. Per utilizzare davvero modelli specifici di OpenRouter, Google, Groq, NVIDIA, Mistral o altri provider, configurare il rispettivo endpoint e la relativa API key.
+
+
+## v13 — Generazione universale ed esportazione file
+
+- **Generatore File dedicato**: dal pulsante `+` della chat apri `Genera qualsiasi file...`; puoi riutilizzare il testo già presente nel compositore, scegliere formato e nome, generare il contenuto con il modello, modificarlo e condividerlo.
+- **Formati nativi**: TXT, Markdown, HTML, CSS, JavaScript, Python, Swift, XML, SVG, Mermaid, JSON, CSV, RTF e formato testuale personalizzato con estensione libera.
+- **Documenti e Office**: PDF A4 generato con il renderer iOS, DOCX, XLSX e PPTX creati come pacchetti Open XML; EPUB 3 con metadati e indice.
+- **Progetti multi-file**: l'output ZIP può contenere più file e cartelle. Il modello restituisce sezioni `=== FILE: percorso/nome.ext ===` e l'app costruisce l'archivio. I percorsi assoluti e `..` vengono neutralizzati.
+- **Validazione/feedback**: JSON viene analizzato prima dell'esportazione; CSV viene convertito in un foglio XLSX; i contenuti modificati possono essere riesportati.
+
+**Limite importante dei modelli testuali**: una risposta chat OpenAI-compatibile produce testo, non byte arbitrari. Perciò le estensioni personalizzate sono adatte a formati testuali e sorgenti; non trasformano da sole testo in MP3, MP4, PNG/JPEG, PSD o altri formati binari complessi. Per generare immagini, audio o video reali serve integrare un backend multimodale/generativo dedicato e il relativo flusso binario.

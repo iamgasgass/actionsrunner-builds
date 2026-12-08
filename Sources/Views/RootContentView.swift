@@ -35,6 +35,8 @@ struct RootContentView: View {
     @State private var showSettings = false
     @State private var showVoiceMode = false
     @State private var activeCanvas: CanvasPayload? = nil
+    @State private var showFileGenerationStudio = false
+    @State private var fileGenerationPrompt = ""
 
     private var activeMessages: [ChatMessage] {
         if isTemporaryChat {
@@ -151,6 +153,9 @@ struct RootContentView: View {
                 settings: settings
             )
         }
+        .sheet(isPresented: $showFileGenerationStudio) {
+            FileGenerationStudioSheet(settings: settings, initialPrompt: fileGenerationPrompt)
+        }
     }
 
     // MARK: - Main Chat Canvas
@@ -195,6 +200,11 @@ struct RootContentView: View {
                     onStop: stopGeneration,
                     onOpenVoiceMode: {
                         showVoiceMode = true
+                    },
+                    onCreateFile: {
+                        fileGenerationPrompt = inputText
+                        inputText = ""
+                        showFileGenerationStudio = true
                     }
                 )
             }

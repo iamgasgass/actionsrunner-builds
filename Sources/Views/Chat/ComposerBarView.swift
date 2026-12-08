@@ -11,6 +11,7 @@ struct ComposerBarView: View {
     let onSend: () -> Void
     let onStop: () -> Void
     let onOpenVoiceMode: () -> Void
+    let onCreateFile: () -> Void
 
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
@@ -110,6 +111,13 @@ struct ComposerBarView: View {
                             showFileImporter = true
                         } label: {
                             Label("Allega file o PDF", systemImage: "doc.badge.plus")
+                        }
+
+                        Button {
+                            isFocused = false
+                            onCreateFile()
+                        } label: {
+                            Label("Genera qualsiasi file...", systemImage: "doc.badge.gearshape")
                         }
 
                         Divider()
