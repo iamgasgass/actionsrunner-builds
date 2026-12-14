@@ -56,15 +56,15 @@ struct ShortcutSignJob: Codable, Identifiable, Hashable {
 @MainActor
 @Observable
 final class ShortcutSignCenter {
-    static let workflowPath = ".github/workflows/sign-shortcut.yml"
-    static let artifactName = "shortcut-firmato"
-    static let defaultBranch = "shortcut-signer"
-    static let defaultRepoName = "shortcut-signer"
+    nonisolated static let workflowPath = ".github/workflows/sign-shortcut.yml"
+    nonisolated static let artifactName = "shortcut-firmato"
+    nonisolated static let defaultBranch = "shortcut-signer"
+    nonisolated static let defaultRepoName = "shortcut-signer"
     /// `shortcuts sign` richiede un Mac con iCloud attivo: i Mac ospitati da GitHub non lo hanno
     /// (errore "you must be signed into iCloud"), quindi serve un runner self-hosted.
-    static let defaultRunnerLabels = "self-hosted, macOS"
+    nonisolated static let defaultRunnerLabels = "self-hosted, macOS"
 
-    static var root: URL { AppPaths.ensure(AppPaths.support.appendingPathComponent("Shortcuts", isDirectory: true)) }
+    nonisolated static var root: URL { AppPaths.ensure(AppPaths.support.appendingPathComponent("Shortcuts", isDirectory: true)) }
     private static var indexURL: URL { AppPaths.support.appendingPathComponent("shortcut-jobs.json") }
 
     var jobs: [ShortcutSignJob] = []
@@ -124,7 +124,7 @@ final class ShortcutSignCenter {
 
     /// `true` se il file va gestito da questa scheda: un .shortcut, o uno zip che ne contiene
     /// almeno uno e non è una repository con workflow.
-    static func handles(_ url: URL) -> Bool {
+    nonisolated static func handles(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
         if ext == "shortcut" { return true }
         guard ext == "zip" else { return false }
@@ -182,7 +182,7 @@ final class ShortcutSignCenter {
         }
     }
 
-    static func cleanName(_ s: String) -> String {
+    nonisolated static func cleanName(_ s: String) -> String {
         let allowed = s.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == " " || $0 == "." ? $0 : "-" }
         var r = String(allowed).trimmingCharacters(in: CharacterSet(charactersIn: "-. "))
         for suffix in ["-firmato", "-signed"] where r.lowercased().hasSuffix(suffix) { r = String(r.dropLast(suffix.count)) }
@@ -190,7 +190,7 @@ final class ShortcutSignCenter {
     }
 
     /// Un file firmato è un Apple Encrypted Archive ("AEA1"); uno non firmato è una plist binaria.
-    static func looksSigned(_ url: URL) -> Bool {
+    nonisolated static func looksSigned(_ url: URL) -> Bool {
         guard let h = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? h.close() }
         return (try? h.read(upToCount: 4)) == Data("AEA1".utf8)
@@ -199,18 +199,18 @@ final class ShortcutSignCenter {
     // MARK: Workflow
 
     /// "self-hosted, macOS" -> ['self-hosted', 'macOS']
-    static func runsOn(_ labels: String) -> String {
+    nonisolated static func runsOn(_ labels: String) -> String {
         var list = labels.split(whereSeparator: { $0 == "," || $0 == "\n" })
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if list.isEmpty { list = ["self-hosted", "macOS"] }
         return "[" + list.map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }.joined(separator: ", ") + "]"
     }
 
-    static func usesHostedRunner(_ labels: String) -> Bool {
+    nonisolated static func usesHostedRunner(_ labels: String) -> Bool {
         !labels.lowercased().contains("self-hosted")
     }
 
-    static func workflowYAML(branch: String, mode: ShortcutSignMode, runner: String = defaultRunnerLabels) -> String {
+    nonisolated static func workflowYAML(branch: String, mode: ShortcutSignMode, runner: String = defaultRunnerLabels) -> String {
         let b = branch.replacingOccurrences(of: "'", with: "''")
         return """
         # Generato da Shortcut Signer: firma i file in shortcuts/ con `shortcuts sign` sul Mac-runner (self-hosted, con iCloud).
@@ -282,7 +282,7 @@ final class ShortcutSignCenter {
     }
 
     /// Prepara il mini-repository: workflow, file da firmare, LEGGIMI.
-    static func prepareRepository(for job: ShortcutSignJob, branch: String) throws {
+    nonisolated static func prepareRepository(for job: ShortcutSignJob, branch: String) throws {
         let fm = FileManager.default
         try? fm.removeItem(at: job.repoURL)
         let wf = job.repoURL.appendingPathComponent(workflowPath)
