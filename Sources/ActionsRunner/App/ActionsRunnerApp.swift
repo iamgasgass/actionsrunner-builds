@@ -6,6 +6,9 @@ struct ActionsRunnerApp: App {
     @State private var store = ProjectStore()
     @State private var settings = AppSettings()
     @State private var runs = RunCenter()
+    #if SHORTCUT_SIGNER
+    @State private var signer = ShortcutSignCenter()
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -13,8 +16,19 @@ struct ActionsRunnerApp: App {
                 .environment(store)
                 .environment(settings)
                 .environment(runs)
+                #if SHORTCUT_SIGNER
+                .environment(signer)
+                .onAppear { signer.resumePending(runs: runs) }
+                #endif
                 .onOpenURL { url in
                     guard url.isFileURL else { return }
+                    #if SHORTCUT_SIGNER
+                    // .shortcut ricevuti come allegato (o zip che li contengono): scheda Firma
+                    if ShortcutSignCenter.handles(url) {
+                        Task { await signer.importItem(at: url) }
+                        return
+                    }
+                    #endif
                     Task { _ = await store.importItem(at: url) }
                 }
         }
@@ -23,6 +37,9 @@ struct ActionsRunnerApp: App {
 
 struct RootView: View {
     @State private var selection = 0
+    #if SHORTCUT_SIGNER
+    @Environment(ShortcutSignCenter.self) private var signer
+    #endif
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
 
     var body: some View {
@@ -30,6 +47,11 @@ struct RootView: View {
             AppGlassBackground()
 
             TabView(selection: $selection) {
+                #if SHORTCUT_SIGNER
+                ShortcutsSignView()
+                    .tabItem { Label("Firma", systemImage: "signature") }
+                    .tag(3)
+                #endif
                 NavigationStack { ProjectsView() }
                     .tabItem { Label("Progetti", systemImage: "shippingbox.fill") }
                     .tag(0)
@@ -42,8 +64,16 @@ struct RootView: View {
             }
             .tint(Color.glassInk)
         }
-        .onAppear { AppAppearance.apply(appearance) }
+        .onAppear {
+            AppAppearance.apply(appearance)
+            #if SHORTCUT_SIGNER
+            selection = 3
+            #endif
+        }
         .onChange(of: appearance) { _, newValue in AppAppearance.apply(newValue) }
+        #if SHORTCUT_SIGNER
+        .onChange(of: signer.lastImported) { _, id in if id != nil { selection = 3 } }
+        #endif
     }
 }
 

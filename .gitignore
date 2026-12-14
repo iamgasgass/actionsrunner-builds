@@ -11,6 +11,7 @@ build/
 
 # Info.plist generato da XcodeGen
 Sources/ActionsRunner/Resources/Info.plist
+Sources/ShortcutSigner/Info.plist
 
 # SwiftPM
 .build/
