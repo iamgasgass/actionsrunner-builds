@@ -1,0 +1,21 @@
+# Blueprint Render: Dashboard → New → Blueprint → questo repository.
+# Piano free: il servizio si addormenta dopo 15 minuti senza richieste (il primo avvio richiede ~1 minuto).
+services:
+  - type: web
+    name: shortcut-signer
+    runtime: docker
+    plan: free
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: SIGN_API_TOKEN
+        generateValue: true      # copialo dalla Dashboard nell'app (Impostazioni → Server di firma)
+      - key: SIGNING_KEY_B64
+        sync: false              # chiave privata raw X9.63 ECDSA-P256 (97 byte) in base64
+      - key: SIGNING_AUTH_B64
+        sync: false              # auth data (plist) in base64...
+      - key: SIGNING_TEMPLATE_B64
+        sync: false              # ...oppure uno Shortcut già firmato da te, in base64

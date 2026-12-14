@@ -83,7 +83,9 @@ struct ShortcutJobRow: View {
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
-                if let m = signer.cloudRun(for: job, runs: runs), !job.isSigned, job.failure == nil {
+                if signer.serverSigning.contains(job.id) {
+                    ProgressView().tint(Color.glassInk)
+                } else if let m = signer.cloudRun(for: job, runs: runs), !job.isSigned, job.failure == nil {
                     StatusIcon(status: m.status, conclusion: m.conclusion, size: 22)
                 } else {
                     Image(systemName: job.isSigned ? "checkmark.seal.fill" : (job.failure != nil ? "xmark.octagon.fill" : "square.2.layers.3d"))
@@ -116,6 +118,7 @@ struct ShortcutJobRow: View {
     private var statusText: String {
         if job.isSigned { return "Firmato" }
         if job.failure != nil { return "Errore" }
+        if signer.serverSigning.contains(job.id) { return "Firma sul server…" }
         if let m = signer.cloudRun(for: job, runs: runs) { return m.phase == .finished ? "Download…" : m.phase.label }
         return "Da firmare"
     }
@@ -131,6 +134,8 @@ struct ShortcutJobView: View {
     @State private var branch = ShortcutSignCenter.defaultBranch
     @State private var mode: ShortcutSignMode = .anyone
     @State private var runner = ShortcutSignCenter.defaultRunnerLabels
+    @State private var method: ShortcutSignMethod = .server
+    @State private var serverReady = SignerServer.isConfigured
     @State private var api = GitHubAPI.stored
     @State private var error: String?
     @State private var inputSigned = false
@@ -140,7 +145,9 @@ struct ShortcutJobView: View {
             if let job = signer.job(jobId) {
                 header(job)
 
-                if job.isSigned {
+                if signer.serverSigning.contains(job.id) {
+                    serverProgressSection
+                } else if job.isSigned {
                     resultSection(job)
                 } else if let m = signer.cloudRun(for: job, runs: runs), job.failure == nil {
                     progressSection(job, model: m)
@@ -182,12 +189,15 @@ struct ShortcutJobView: View {
             branch = job.branch ?? ShortcutSignCenter.defaultBranch
             mode = job.mode
             runner = job.runnerLabels ?? signer.defaultRunner
+            method = job.method ?? signer.defaultMethod
+            serverReady = SignerServer.isConfigured
             inputSigned = ShortcutSignCenter.looksSigned(job.inputURL)
             if job.cloudRunId != nil, !job.isSigned, job.failure == nil { signer.watch(jobId, runs: runs) }
         }
     }
 
     private func isRunning(_ job: ShortcutSignJob) -> Bool {
+        if signer.serverSigning.contains(job.id) { return true }
         guard !job.isSigned, job.failure == nil, let m = signer.cloudRun(for: job, runs: runs) else { return false }
         if case .failed = m.phase { return false }
         return true
@@ -252,11 +262,32 @@ struct ShortcutJobView: View {
         .glassSection()
     }
 
+    private var serverProgressSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            GlassSectionHeading(title: "Firma in corso", subtitle: SignerServer.baseURL?.host, symbol: "server.rack")
+            HStack(spacing: 12) {
+                ProgressView().tint(Color.glassInk)
+                Text("Firma sul server…").font(.subheadline.weight(.semibold))
+            }
+            Text("Se il server Render dormiva, il primo avvio richiede fino a un minuto.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .glassSection()
+    }
+
     private func resultSection(_ job: ShortcutSignJob) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             GlassSectionHeading(title: "Firmato",
-                                subtitle: "\(job.signedURL.lastPathComponent) · modalità \(job.mode.label.lowercased())",
+                                subtitle: job.method == .server
+                                    ? "\(job.signedURL.lastPathComponent) · server (identità del tuo Apple ID)"
+                                    : "\(job.signedURL.lastPathComponent) · modalità \(job.mode.label.lowercased())",
                                 symbol: "checkmark.seal.fill")
+            if job.method == .server, job.verified == false {
+                Label("Il server non ha potuto verificare la firma: controlla chiave e auth data configurati.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !ShortcutSignCenter.looksSigned(job.signedURL) {
                 Label("Il file non ha l'intestazione di un archivio firmato (AEA1): potrebbe non importarsi.", systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote).foregroundStyle(.orange)
@@ -285,88 +316,130 @@ struct ShortcutJobView: View {
     private func configSection(_ job: ShortcutSignJob) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             GlassSectionHeading(title: job.isSigned ? "Firma di nuovo" : "Firma",
-                                subtitle: "Il tuo Mac-runner (con iCloud attivo) esegue shortcuts sign e restituisce il file firmato.",
+                                subtitle: method == .server
+                                    ? "Il tuo server su Render firma con shortcut-sign: non serve un Mac."
+                                    : "Il tuo Mac-runner (con iCloud attivo) esegue shortcuts sign e restituisce il file firmato.",
                                 symbol: "signature")
-            if let api {
-                GlassFieldLabel("Repository")
-                NavigationLink {
-                    RepoPickerView(api: api, suggestedName: ShortcutSignCenter.defaultRepoName) { r in repo = r.fullName }
-                } label: {
-                    HStack {
-                        Text(repo.isEmpty ? "Scegli o crea…" : repo)
-                            .font(.system(.subheadline, design: .monospaced, weight: .medium))
-                            .foregroundStyle(repo.isEmpty ? Color.secondary : Color.primary)
-                        Spacer()
-                        GlassChevron()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .liquidGlassCard(cornerRadius: 17, borderOpacity: 0.11, shadow: false)
-                }
-                .buttonStyle(.plain)
-
-                GlassFieldLabel("Branch")
-                GlassTextFieldSurface {
-                    TextField(ShortcutSignCenter.defaultBranch, text: $branch)
-                        .font(.system(.subheadline, design: .monospaced))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                Text("Usa un branch dedicato: a ogni firma il suo contenuto viene sostituito dallo Shortcut e dal workflow di firma. Consigliato un repository privato.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if ["main", "master"].contains(branch.trimmingCharacters(in: .whitespaces)) {
-                    Label("Attenzione: il branch \(branch) verrebbe sostituito dai file di firma.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                GlassFieldLabel("Runner (etichette runs-on)")
-                GlassTextFieldSurface {
-                    TextField(ShortcutSignCenter.defaultRunnerLabels, text: $runner)
-                        .font(.system(.subheadline, design: .monospaced))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                if ShortcutSignCenter.usesHostedRunner(runner) {
-                    Label("I Mac ospitati da GitHub non hanno iCloud: shortcuts sign lì fallisce sempre (\"you must be signed into iCloud\"). Usa un runner self-hosted.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                NavigationLink { RunnerSetupView(repo: repo) } label: {
-                    Label("Come collegare il Mac come runner", systemImage: "desktopcomputer")
-                }
-                .buttonStyle(LiquidGlassButtonStyle())
-
-                GlassFieldLabel("Chi può importarlo")
-                Picker("Modalità", selection: $mode) {
-                    ForEach(ShortcutSignMode.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Text(mode.detail).font(.footnote).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button { start() } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "signature")
-                        Text("Firma")
-                    }
-                }
-                .buttonStyle(LiquidGlassButtonStyle(prominent: true))
-                .disabled(repo.isEmpty || branch.trimmingCharacters(in: .whitespaces).isEmpty)
+            Picker("Metodo", selection: $method) {
+                ForEach(ShortcutSignMethod.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if method == .server {
+                serverConfig
             } else {
-                Text("Serve un token GitHub (scope repo e workflow) per caricare lo Shortcut e avviare la firma.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                NavigationLink { GitHubAccountView() } label: {
-                    Label("Collega GitHub", systemImage: "key.fill")
-                }
-                .buttonStyle(LiquidGlassButtonStyle(prominent: true))
+                runnerConfig
             }
         }
         .glassSection()
+    }
+
+    @ViewBuilder private var serverConfig: some View {
+        if serverReady, let host = SignerServer.baseURL?.host {
+            GlassDetailRow(title: "Server", value: host, symbol: "server.rack")
+            Text("Firma come contatto (come --mode people-who-know-me) con l'identità del tuo Apple ID configurata sul server.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { Task { error = nil; await signer.signOnServer(jobId) } } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "signature")
+                    Text("Firma sul server")
+                }
+            }
+            .buttonStyle(LiquidGlassButtonStyle(prominent: true))
+            NavigationLink { SignerServerSettingsView() } label: {
+                Label("Impostazioni del server", systemImage: "gearshape")
+            }
+            .buttonStyle(LiquidGlassButtonStyle())
+        } else {
+            Text("Configura l'indirizzo e il token del tuo server di firma su Render.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            NavigationLink { SignerServerSettingsView() } label: {
+                Label("Configura il server", systemImage: "server.rack")
+            }
+            .buttonStyle(LiquidGlassButtonStyle(prominent: true))
+        }
+    }
+
+    @ViewBuilder private var runnerConfig: some View {
+        if let api {
+            GlassFieldLabel("Repository")
+            NavigationLink {
+                RepoPickerView(api: api, suggestedName: ShortcutSignCenter.defaultRepoName) { r in repo = r.fullName }
+            } label: {
+                HStack {
+                    Text(repo.isEmpty ? "Scegli o crea…" : repo)
+                        .font(.system(.subheadline, design: .monospaced, weight: .medium))
+                        .foregroundStyle(repo.isEmpty ? Color.secondary : Color.primary)
+                    Spacer()
+                    GlassChevron()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .liquidGlassCard(cornerRadius: 17, borderOpacity: 0.11, shadow: false)
+            }
+            .buttonStyle(.plain)
+
+            GlassFieldLabel("Branch")
+            GlassTextFieldSurface {
+                TextField(ShortcutSignCenter.defaultBranch, text: $branch)
+                    .font(.system(.subheadline, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            Text("Usa un branch dedicato: a ogni firma il suo contenuto viene sostituito dallo Shortcut e dal workflow di firma. Consigliato un repository privato.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if ["main", "master"].contains(branch.trimmingCharacters(in: .whitespaces)) {
+                Label("Attenzione: il branch \(branch) verrebbe sostituito dai file di firma.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            GlassFieldLabel("Runner (etichette runs-on)")
+            GlassTextFieldSurface {
+                TextField(ShortcutSignCenter.defaultRunnerLabels, text: $runner)
+                    .font(.system(.subheadline, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            if ShortcutSignCenter.usesHostedRunner(runner) {
+                Label("I Mac ospitati da GitHub non hanno iCloud: shortcuts sign lì fallisce sempre (\"you must be signed into iCloud\"). Usa un runner self-hosted.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            NavigationLink { RunnerSetupView(repo: repo) } label: {
+                Label("Come collegare il Mac come runner", systemImage: "desktopcomputer")
+            }
+            .buttonStyle(LiquidGlassButtonStyle())
+
+            GlassFieldLabel("Chi può importarlo")
+            Picker("Modalità", selection: $mode) {
+                ForEach(ShortcutSignMode.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text(mode.detail).font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button { start() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "signature")
+                    Text("Firma")
+                }
+            }
+            .buttonStyle(LiquidGlassButtonStyle(prominent: true))
+            .disabled(repo.isEmpty || branch.trimmingCharacters(in: .whitespaces).isEmpty)
+        } else {
+            Text("Serve un token GitHub (scope repo e workflow) per caricare lo Shortcut e avviare la firma.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            NavigationLink { GitHubAccountView() } label: {
+                Label("Collega GitHub", systemImage: "key.fill")
+            }
+            .buttonStyle(LiquidGlassButtonStyle(prominent: true))
+        }
     }
 
     private func start() {

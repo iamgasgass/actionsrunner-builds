@@ -1,0 +1,102 @@
+name: Server di firma
+
+on:
+  push:
+    branches: [main, master]
+    paths: ["server/**", "render.yaml", ".github/workflows/server.yml"]
+  pull_request:
+    paths: ["server/**", "render.yaml", ".github/workflows/server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Docker build e prova
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build dell'immagine (come Render)
+        run: docker build -t shortcut-signer server
+
+      - name: Dati di prova di shortcut-sign (stesso commit del Dockerfile)
+        run: |
+          COMMIT=$(sed -n 's/^ARG SHORTCUT_SIGN_COMMIT=//p' server/Dockerfile)
+          git clone -q https://github.com/0xilis/shortcut-sign.git /tmp/ss
+          git -C /tmp/ss checkout -q "$COMMIT"
+          git -C /tmp/ss submodule update -q --init lib/libshortcutsign
+          ls -l /tmp/ss/lib/libshortcutsign/tests
+
+      - name: Avvia il server (chiave e auth data di prova, autofirmati)
+        run: |
+          T=/tmp/ss/lib/libshortcutsign/tests
+          docker run -d --name signer -p 10000:10000 \
+            -e SIGN_API_TOKEN=prova-token \
+            -e SIGNING_KEY_B64="$(base64 -w0 $T/shortcut-sign-test-private.dat)" \
+            -e SIGNING_AUTH_B64="$(base64 -w0 $T/selfSignedAuthData.plist)" \
+            shortcut-signer
+          docker run -d --name signer-template -p 10001:10000 \
+            -e SIGN_API_TOKEN=prova-token \
+            -e SIGNING_KEY_B64="$(base64 -w0 $T/shortcut-sign-test-private.dat)" \
+            -e SIGNING_TEMPLATE_B64="$(base64 -w0 $T/contactVerificationTest.shortcut)" \
+            shortcut-signer
+          for i in $(seq 1 30); do curl -fs localhost:10000/health && break; sleep 1; done
+          echo
+
+      - name: Prove
+        run: |
+          set -eu
+          T=/tmp/ss/lib/libshortcutsign/tests
+          fail() { echo "::error::$1"; docker logs signer; exit 1; }
+
+          curl -s localhost:10000/health | tee health.json; echo
+          python3 -c "import json;d=json.load(open('health.json'));assert d['signing_ready'] and d['token_configured'],d"
+          curl -s localhost:10001/health | tee health2.json; echo
+          python3 -c "import json;d=json.load(open('health2.json'));assert d['signing_ready'],d"
+
+          # Shortcut non firmato minimo (plist XML)
+          python3 - <<'PY'
+          import plistlib
+          d = {"WFWorkflowActions": [{"WFWorkflowActionIdentifier": "is.workflow.actions.comment",
+                                      "WFWorkflowActionParameters": {"WFCommentActionText": "prova"}}],
+               "WFWorkflowClientVersion": "2605.0.5", "WFWorkflowMinimumClientVersion": 900,
+               "WFWorkflowImportQuestions": [], "WFWorkflowTypes": [],
+               "WFWorkflowIcon": {"WFWorkflowIconStartColor": 4282601983, "WFWorkflowIconGlyphNumber": 59511}}
+          plistlib.dump(d, open("Prova.shortcut", "wb"), fmt=plistlib.FMT_XML)
+          PY
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' --data-binary @Prova.shortcut localhost:10000/sign)
+          [ "$code" = 401 ] || fail "senza token atteso 401, ricevuto $code"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer sbagliato' --data-binary @Prova.shortcut localhost:10000/sign)
+          [ "$code" = 401 ] || fail "token errato: atteso 401, ricevuto $code"
+
+          for port in 10000 10001; do
+            code=$(curl -s -D h.txt -o out.shortcut -w '%{http_code}' -H 'Authorization: Bearer prova-token' \
+              -H 'Content-Type: application/octet-stream' --data-binary @Prova.shortcut "localhost:$port/sign?name=Prova")
+            cat h.txt
+            [ "$code" = 200 ] || { cat out.shortcut; fail "sign (porta $port): HTTP $code"; }
+            [ "$(head -c 4 out.shortcut)" = AEA1 ] || fail "il file firmato non inizia con AEA1"
+            grep -qi 'filename\*=UTF-8.."Prova-firmato.shortcut\|Prova-firmato.shortcut' h.txt || fail "nome file mancante"
+          done
+
+          # Shortcut già firmato da Apple (iCloud): estratto e firmato di nuovo
+          code=$(curl -s -o re.shortcut -w '%{http_code}' -H 'Authorization: Bearer prova-token' \
+            --data-binary @$T/iCloudVerificationTest.shortcut localhost:10000/sign)
+          [ "$code" = 200 ] && [ "$(head -c 4 re.shortcut)" = AEA1 ] || fail "nuova firma di uno Shortcut firmato: HTTP $code"
+
+          # verify di uno Shortcut firmato da Apple
+          curl -s -H 'Authorization: Bearer prova-token' --data-binary @$T/iCloudVerificationTest.shortcut \
+            localhost:10000/verify | tee verify.json; echo
+          python3 -c "import json;d=json.load(open('verify.json'));assert d['verified'],d"
+
+          # input non valido
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer prova-token' --data-binary 'ciao' localhost:10000/sign)
+          [ "$code" = 422 ] || fail "input non valido: atteso 422, ricevuto $code"
+          echo "Tutte le prove superate"
+
+      - name: Log del server
+        if: always()
+        run: docker logs signer; docker logs signer-template

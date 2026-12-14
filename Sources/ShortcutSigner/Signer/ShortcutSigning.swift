@@ -27,6 +27,22 @@ enum ShortcutSignMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Dove avviene la firma.
+enum ShortcutSignMethod: String, Codable, CaseIterable, Identifiable {
+    /// server su Render con shortcut-sign (Linux, chiave del tuo Apple ID): niente Mac
+    case server
+    /// `shortcuts sign` su un Mac con iCloud registrato come runner self-hosted di GitHub
+    case githubRunner
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .server: return "Server"
+        case .githubRunner: return "Mac-runner"
+        }
+    }
+}
+
 /// Uno Shortcut da firmare (o già firmato).
 struct ShortcutSignJob: Codable, Identifiable, Hashable {
     let id: UUID
@@ -34,6 +50,9 @@ struct ShortcutSignJob: Codable, Identifiable, Hashable {
     var importedAt: Date
     var sizeBytes: Int64
     var mode: ShortcutSignMode = .anyone
+    var method: ShortcutSignMethod?
+    /// Esito della verifica della firma fatta dal server.
+    var verified: Bool?
     /// Etichette di `runs-on` (es. "self-hosted, macOS").
     var runnerLabels: String?
     var repo: String?
@@ -73,6 +92,13 @@ final class ShortcutSignCenter {
     var lastImported: UUID?
     /// Job in attesa dell'artifact firmato.
     var collecting: Set<UUID> = []
+    /// Job in firma sul server.
+    var serverSigning: Set<UUID> = []
+
+    var defaultMethod: ShortcutSignMethod {
+        get { ShortcutSignMethod(rawValue: UserDefaults.standard.string(forKey: "signer.method") ?? "") ?? .server }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "signer.method") }
+    }
 
     /// Repository e branch predefiniti per le prossime firme.
     var defaultRepo: String {
@@ -313,12 +339,15 @@ final class ShortcutSignCenter {
         job.branch = branch
         job.mode = mode
         job.runnerLabels = runner
+        job.method = .githubRunner
+        job.verified = nil
         job.failure = nil
         job.signedAt = nil
         try? FileManager.default.removeItem(at: job.signedURL.deletingLastPathComponent())
         try Self.prepareRepository(for: job, branch: branch)
         defaultRepo = repo
         defaultRunner = runner
+        defaultMethod = .githubRunner
 
         let req = CloudRunRequest(
             projectId: nil, projectURL: job.repoURL, repo: repo, branch: branch,
@@ -332,13 +361,39 @@ final class ShortcutSignCenter {
         return model
     }
 
+    /// Firma sul server di Render: invia il file e salva lo Shortcut firmato.
+    func signOnServer(_ id: UUID) async {
+        guard var job = job(id), !serverSigning.contains(id) else { return }
+        serverSigning.insert(id)
+        defer { serverSigning.remove(id) }
+        job.method = .server
+        job.failure = nil
+        job.signedAt = nil
+        job.verified = nil
+        job.cloudRunId = nil
+        update(job)
+        defaultMethod = .server
+        do {
+            let r = try await SignerServer.sign(file: job.inputURL, name: job.name)
+            let dest = job.signedURL
+            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try r.data.write(to: dest, options: .atomic)
+            guard var j = self.job(id) else { return }
+            j.signedAt = Date()
+            j.verified = r.verified
+            update(j)
+        } catch {
+            fail(id, error.localizedDescription)
+        }
+    }
+
     /// Riprende l'attesa dei job avviati e non ancora firmati (es. dopo il riavvio dell'app).
     func resumePending(runs: RunCenter) {
-        for j in jobs where j.cloudRunId != nil && !j.isSigned && j.failure == nil { watch(j.id, runs: runs) }
+        for j in jobs where j.method != .server && j.cloudRunId != nil && !j.isSigned && j.failure == nil { watch(j.id, runs: runs) }
     }
 
     func cloudRun(for job: ShortcutSignJob, runs: RunCenter) -> CloudRunModel? {
-        guard let id = job.cloudRunId else { return nil }
+        guard job.method != .server, let id = job.cloudRunId else { return nil }
         return runs.cloudRuns.first { $0.id == id }
     }
 

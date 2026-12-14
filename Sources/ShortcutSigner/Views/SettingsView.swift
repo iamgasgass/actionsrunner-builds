@@ -28,7 +28,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                     Text("Control center")
                         .font(.system(.title2, design: .rounded, weight: .bold))
-                    Text("Account GitHub, aspetto, secrets e variabili")
+                    Text("Server di firma, account GitHub, aspetto")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -57,6 +57,19 @@ struct SettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            .glassSection()
+
+            VStack(alignment: .leading, spacing: 16) {
+                GlassSectionHeading(
+                    title: "Server di firma",
+                    subtitle: SignerServer.baseURL?.host ?? "Firma gli Shortcut senza Mac (server Render)",
+                    symbol: "server.rack"
+                )
+                NavigationLink { SignerServerSettingsView() } label: {
+                    Label(SignerServer.isConfigured ? "Gestisci il server" : "Configura il server", systemImage: "server.rack")
+                }
+                .buttonStyle(LiquidGlassButtonStyle(prominent: !SignerServer.isConfigured))
             }
             .glassSection()
 
