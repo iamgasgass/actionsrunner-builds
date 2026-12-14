@@ -1,6 +1,6 @@
 //
 //  GlassUI.swift
-//  ActionsRunner
+//  ShortcutSigner
 //
 //  Sistema Liquid Glass identico a GetMoreRam (iOS 26+ con glassEffect,
 //  materiale come ripiego sui sistemi precedenti) + componenti di layout

@@ -22,7 +22,7 @@ struct SettingsView: View {
                     .shadow(color: Color.glassShadow, radius: 11, x: 0, y: 5)
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("ACTIONS RUNNER")
+                    Text("SHORTCUT SIGNER")
                         .font(.system(.caption, design: .rounded, weight: .heavy))
                         .tracking(1.8)
                         .foregroundStyle(.secondary)

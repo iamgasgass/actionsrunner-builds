@@ -10,7 +10,7 @@ struct GitHubAccountView: View {
     @State private var hasToken = GitHubAPI.stored != nil
     @State private var confirmRemove = false
 
-    static let classicTokenURL = URL(string: "https://github.com/settings/tokens/new?scopes=repo,workflow&description=ActionsRunner%20iOS")!
+    static let classicTokenURL = URL(string: "https://github.com/settings/tokens/new?scopes=repo,workflow&description=Shortcut%20Signer%20iOS")!
     static let fineGrainedURL = URL(string: "https://github.com/settings/personal-access-tokens/new")!
 
     var body: some View {
@@ -461,7 +461,7 @@ struct CloudRunConfigView: View {
             api = GitHubAPI.stored
             if repo.isEmpty { repo = project.githubRepo ?? "" }
             if branch.isEmpty { branch = project.githubBranch ?? "" }
-            if commitMessage.isEmpty { commitMessage = "ActionsRunner: \(workflow.name)" }
+            if commitMessage.isEmpty { commitMessage = "ShortcutSigner: \(workflow.name)" }
             inputs = DispatchInputsForm.defaults(workflow.dispatchInputs)
         }
         .task(id: repo) {
@@ -495,7 +495,7 @@ struct CloudRunConfigView: View {
             projectId: project.id, projectURL: project.repoURL, repo: repo, branch: b,
             workflowPath: workflow.path, workflowFile: workflow.fileName, title: workflow.name,
             trigger: trigger, inputs: usesDispatch ? inputs.filter { declared.contains($0.key) } : [:],
-            commitMessage: commitMessage.isEmpty ? "ActionsRunner: \(workflow.name)" : commitMessage,
+            commitMessage: commitMessage.isEmpty ? "ShortcutSigner: \(workflow.name)" : commitMessage,
             syncSecrets: syncSecrets, secrets: settings.localSecrets, variables: settings.localVariables)
         let model = runs.startCloud(req, api: api)
         onStart(model)

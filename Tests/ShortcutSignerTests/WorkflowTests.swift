@@ -1,5 +1,5 @@
 import XCTest
-@testable import ActionsRunner
+@testable import ShortcutSigner
 
 final class ExpressionTests: XCTestCase {
     private func eval(_ s: String, _ ctx: EvaluationContext = EvaluationContext()) throws -> JSONValue {

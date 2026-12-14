@@ -1,4 +1,4 @@
-name: ActionsRunner
+name: ShortcutSigner
 
 options:
   bundleIdPrefix: com.iamgasgass
@@ -28,72 +28,16 @@ settings:
       SWIFT_COMPILATION_MODE: wholemodule
 
 targets:
-  ActionsRunner:
-    type: application
-    platform: iOS
-    sources:
-      - path: Sources/ActionsRunner
-        excludes:
-          - "**/*.md"
-          - "**/.gitkeep"
-    info:
-      path: Sources/ActionsRunner/Resources/Info.plist
-      properties:
-        CFBundleDisplayName: Actions Runner
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        LSRequiresIPhoneOS: true
-        UILaunchScreen:
-          UIColorName: LaunchBackground
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        UIFileSharingEnabled: true
-        LSSupportsOpeningDocumentsInPlace: false
-        ITSAppUsesNonExemptEncryption: false
-        CFBundleDocumentTypes:
-          - CFBundleTypeName: ZIP Archive
-            CFBundleTypeRole: Viewer
-            LSHandlerRank: Alternate
-            LSItemContentTypes:
-              - public.zip-archive
-              - com.pkware.zip-archive
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: false
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.iamgasgass.actionsrunner
-        PRODUCT_NAME: ActionsRunner
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        CODE_SIGN_STYLE: Automatic
-        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
-
   ShortcutSigner:
     type: application
     platform: iOS
     sources:
-      # stessa app di ActionsRunner...
-      - path: Sources/ActionsRunner
-        excludes:
-          - "**/*.md"
-          - "**/.gitkeep"
-          - "Resources/Info.plist"
-      # ...più la firma degli Shortcut
       - path: Sources/ShortcutSigner
         excludes:
           - "**/*.md"
-          - "Info.plist"
+          - "**/.gitkeep"
     info:
-      path: Sources/ShortcutSigner/Info.plist
+      path: Sources/ShortcutSigner/Resources/Info.plist
       properties:
         CFBundleDisplayName: Shortcut Signer
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -115,6 +59,7 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
         ITSAppUsesNonExemptEncryption: false
+        # i file .shortcut (anche ricevuti come allegato) si aprono nell'app
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: com.apple.shortcut
             UTTypeDescription: Shortcut
@@ -143,45 +88,36 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.iamgasgass.shortcutsigner
         PRODUCT_NAME: ShortcutSigner
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SHORTCUT_SIGNER
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
 
-  ActionsRunnerTests:
+  ShortcutSignerTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: Tests/ActionsRunnerTests
+      - path: Tests/ShortcutSignerTests
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.iamgasgass.actionsrunner.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.iamgasgass.shortcutsigner.tests
     dependencies:
-      - target: ActionsRunner
+      - target: ShortcutSigner
 
 schemes:
-  ActionsRunner:
+  ShortcutSigner:
     build:
       targets:
-        ActionsRunner: all
-        ActionsRunnerTests: [test]
+        ShortcutSigner: all
+        ShortcutSignerTests: [test]
     run:
       config: Debug
     test:
       config: Debug
       gatherCoverageData: true
       targets:
-        - name: ActionsRunnerTests
+        - name: ShortcutSignerTests
           parallelizable: false
-    archive:
-      config: Release
-  ShortcutSigner:
-    build:
-      targets:
-        ShortcutSigner: all
-    run:
-      config: Debug
     archive:
       config: Release

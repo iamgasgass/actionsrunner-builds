@@ -21,26 +21,18 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PROJECT: ActionsRunner.xcodeproj
+  PROJECT: ShortcutSigner.xcodeproj
+  SCHEME: ShortcutSigner
+  APP_NAME: ShortcutSigner
+  BUNDLE_ID: com.iamgasgass.shortcutsigner
 
 jobs:
   build:
-    name: Build IPA (${{ matrix.app }})
+    name: Build IPA
     # immagine con l'Xcode più recente di GitHub (Xcode 27.x)
     runs-on: xcode-27
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - app: ActionsRunner
-            bundle_id: com.iamgasgass.actionsrunner
-          - app: ShortcutSigner
-            bundle_id: com.iamgasgass.shortcutsigner
     env:
-      SCHEME: ${{ matrix.app }}
-      APP_NAME: ${{ matrix.app }}
-      BUNDLE_ID: ${{ matrix.bundle_id }}
       CONFIGURATION: ${{ inputs.configuration || 'Release' }}
       HAS_SIGNING: ${{ secrets.BUILD_CERTIFICATE_BASE64 != '' && secrets.BUILD_PROVISION_PROFILE_BASE64 != '' }}
     steps:
@@ -123,7 +115,7 @@ jobs:
           APP_ID=$(security cms -D -i "$PP_PATH" | plutil -extract Entitlements.application-identifier raw -)
           echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
           echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
-          # il profilo vale solo per l'app con il suo bundle ID (o per tutte se è wildcard)
+          # il profilo deve essere per il bundle ID dell'app (o wildcard)
           if [ "$APP_ID" = "$TEAM_ID.$BUNDLE_ID" ] || [ "$APP_ID" = "$TEAM_ID.*" ]; then
             echo "SIGN_OK=true" >> "$GITHUB_ENV"
           else
@@ -184,6 +176,6 @@ jobs:
         run: |
           FILES="build/$APP_NAME-unsigned.ipa"
           if ls build/signed/*.ipa >/dev/null 2>&1; then FILES="$FILES $(ls build/signed/*.ipa)"; fi
-          # i due job della matrice pubblicano nella stessa release
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes 2>/dev/null || true
-          gh release upload "$GITHUB_REF_NAME" $FILES --clobber
+          gh release create "$GITHUB_REF_NAME" $FILES \
+            --title "$APP_NAME $GITHUB_REF_NAME" \
+            --generate-notes

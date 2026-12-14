@@ -1,5 +1,5 @@
 import XCTest
-@testable import ActionsRunner
+@testable import ShortcutSigner
 
 /// Vettori generati con libsodium (crypto_secretbox_easy, crypto_onetimeauth) e git (hash-object).
 final class GitHubTests: XCTestCase {

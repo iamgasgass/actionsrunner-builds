@@ -28,7 +28,7 @@ struct GitHubActions {
         do {
             return try await api.post("/user/repos", json: [
                 "name": name, "private": isPrivate, "auto_init": true,
-                "description": "Creato da ActionsRunner per iOS",
+                "description": "Creato da Shortcut Signer per iOS",
             ])
         } catch let e as GitHubError where e.status == 422 {
             throw GitHubError(status: 422, message: "impossibile creare '\(name)': \(e.message). Esiste già un repository con questo nome? Selezionalo dall'elenco.")

@@ -7,7 +7,7 @@ struct ProjectsView: View {
 
     var body: some View {
         GlassList {
-            GlassHeroCard(eyebrow: "ACTIONS RUNNER", title: "GitHub Actions,\nin tasca.",
+            GlassHeroCard(eyebrow: "SHORTCUT SIGNER", title: "GitHub Actions,\nin tasca.",
                           subtitle: "Importa una repository ed eseguila sui runner di GitHub")
                 .glassListRow()
 

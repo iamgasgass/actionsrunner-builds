@@ -221,7 +221,7 @@ final class GitHubAPI: @unchecked Sendable {
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         r.setValue(accept, forHTTPHeaderField: "Accept")
         r.setValue(GitHubAPI.apiVersion, forHTTPHeaderField: "X-GitHub-Api-Version")
-        r.setValue("ActionsRunner-iOS", forHTTPHeaderField: "User-Agent")
+        r.setValue("ShortcutSigner-iOS", forHTTPHeaderField: "User-Agent")
         return r
     }
 

@@ -10,8 +10,7 @@ build/
 *.dSYM
 
 # Info.plist generato da XcodeGen
-Sources/ActionsRunner/Resources/Info.plist
-Sources/ShortcutSigner/Info.plist
+Sources/ShortcutSigner/Resources/Info.plist
 
 # SwiftPM
 .build/

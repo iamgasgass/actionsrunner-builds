@@ -414,7 +414,7 @@ final class RepoUploader: @unchecked Sendable {
         let path = first.path.split(separator: "/").map { GHPath.escape(String($0)) }.joined(separator: "/")
         do {
             try await api.send("PUT", "\(base)/contents/\(path)",
-                               json: ["message": "Inizializzazione (ActionsRunner)", "content": data.base64EncodedString(), "branch": branch])
+                               json: ["message": "Inizializzazione (Shortcut Signer)", "content": data.base64EncodedString(), "branch": branch])
         } catch let e as GitHubError {
             throw RepoUploader.explain(e)
         }

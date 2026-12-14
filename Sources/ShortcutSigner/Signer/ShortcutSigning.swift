@@ -52,7 +52,7 @@ struct ShortcutSignJob: Codable, Identifiable, Hashable {
 }
 
 /// Firma degli Shortcut sui runner macOS di GitHub (`shortcuts sign`), usando lo stesso motore
-/// di ActionsRunner: caricamento con la Git Data API, avvio con push, monitoraggio, artifact.
+/// che esegue i workflow: caricamento con la Git Data API, avvio con push, monitoraggio, artifact.
 @MainActor
 @Observable
 final class ShortcutSignCenter {

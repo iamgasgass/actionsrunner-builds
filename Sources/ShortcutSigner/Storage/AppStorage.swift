@@ -6,13 +6,13 @@ enum AppPaths {
     static let fm = FileManager.default
 
     static var documents: URL { fm.urls(for: .documentDirectory, in: .userDomainMask)[0] }
-    static var support: URL { ensure(fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ActionsRunner", isDirectory: true)) }
-    static var caches: URL { ensure(fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("ActionsRunner", isDirectory: true)) }
+    static var support: URL { ensure(fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ShortcutSigner", isDirectory: true)) }
+    static var caches: URL { ensure(fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("ShortcutSigner", isDirectory: true)) }
 
     static var projects: URL { ensure(support.appendingPathComponent("Projects", isDirectory: true)) }
     static var cloudArtifacts: URL { ensure(caches.appendingPathComponent("GitHubArtifacts", isDirectory: true)) }
     static var exports: URL { ensure(documents.appendingPathComponent("Export", isDirectory: true)) }
-    static var temp: URL { ensure(fm.temporaryDirectory.appendingPathComponent("ActionsRunner", isDirectory: true)) }
+    static var temp: URL { ensure(fm.temporaryDirectory.appendingPathComponent("ShortcutSigner", isDirectory: true)) }
 
     @discardableResult
     static func ensure(_ u: URL) -> URL {
@@ -35,7 +35,7 @@ enum AppPaths {
 // MARK: - Keychain
 
 enum Keychain {
-    static let service = "com.iamgasgass.actionsrunner"
+    static let service = "com.iamgasgass.shortcutsigner"
 
     static func set(_ value: String?, for account: String) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
