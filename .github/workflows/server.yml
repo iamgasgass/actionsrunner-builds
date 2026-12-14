@@ -33,15 +33,19 @@ jobs:
       - name: Avvia il server (chiave e auth data di prova, autofirmati)
         run: |
           T=/tmp/ss/lib/libshortcutsign/tests
+          # signer: chiave e auth data come file montati (via *_FILE)
           docker run -d --name signer -p 10000:10000 \
             -e SIGN_API_TOKEN=prova-token \
-            -e SIGNING_KEY_B64="$(base64 -w0 $T/shortcut-sign-test-private.dat)" \
-            -e SIGNING_AUTH_B64="$(base64 -w0 $T/selfSignedAuthData.plist)" \
+            -e SIGNING_KEY_FILE=/secrets/key.dat -e SIGNING_AUTH_FILE=/secrets/auth.plist \
+            -v "$T/shortcut-sign-test-private.dat:/secrets/key.dat:ro" \
+            -v "$T/selfSignedAuthData.plist:/secrets/auth.plist:ro" \
             shortcut-signer
+          # signer-template: auth data ricavati da uno Shortcut modello montato (SIGNING_TEMPLATE_FILE)
           docker run -d --name signer-template -p 10001:10000 \
             -e SIGN_API_TOKEN=prova-token \
-            -e SIGNING_KEY_B64="$(base64 -w0 $T/shortcut-sign-test-private.dat)" \
-            -e SIGNING_TEMPLATE_B64="$(base64 -w0 $T/contactVerificationTest.shortcut)" \
+            -e SIGNING_KEY_FILE=/secrets/key.dat -e SIGNING_TEMPLATE_FILE=/secrets/template.shortcut \
+            -v "$T/shortcut-sign-test-private.dat:/secrets/key.dat:ro" \
+            -v "$T/contactVerificationTest.shortcut:/secrets/template.shortcut:ro" \
             shortcut-signer
           for i in $(seq 1 30); do curl -fs localhost:10000/health && break; sleep 1; done
           echo

@@ -17,6 +17,10 @@ La firma degli Shortcut è legata a un Apple ID: il server ha bisogno di
 | `SIGNING_AUTH_B64` | gli auth data (plist con la catena di certificati) in base64 |
 | oppure `SIGNING_TEMPLATE_B64` | uno Shortcut **già firmato con il tuo Apple ID**, in base64: il server ne estrae gli auth data |
 
+In alternativa al base64 puoi fornire ciascun valore come **file** (i "Secret Files" di Render) e indicarne
+il percorso con `SIGNING_KEY_FILE`, `SIGNING_AUTH_FILE`, `SIGNING_TEMPLATE_FILE`. Conviene per lo Shortcut
+modello, che spesso supera il limite di dimensione delle variabili d'ambiente.
+
 Chiave e auth data si estraggono con [appleid-key-dumper](https://github.com/0xilis/appleid-key-dumper)
 (stesso autore di shortcut-sign) da un **iPhone/iPad con jailbreak rootful** (salva in
 `/var/mobile/Documents/appleid-key-dumper`) oppure da un Mac con AMFI disattivato. Apple non offre un modo

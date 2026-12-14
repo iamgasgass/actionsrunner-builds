@@ -19,3 +19,6 @@ services:
         sync: false              # auth data (plist) in base64...
       - key: SIGNING_TEMPLATE_B64
         sync: false              # ...oppure uno Shortcut già firmato da te, in base64
+      # In alternativa ai _B64 puoi usare i "Secret Files" di Render e puntarli con i _FILE
+      # (consigliato per lo Shortcut modello, spesso oltre il limite di dimensione delle variabili):
+      #   SIGNING_KEY_FILE, SIGNING_AUTH_FILE, SIGNING_TEMPLATE_FILE

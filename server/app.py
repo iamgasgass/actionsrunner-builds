@@ -98,14 +98,23 @@ class Identity:
             self.error = e.message
 
     @staticmethod
-    def _b64(name):
-        v = os.environ.get(name, "").strip()
+    def _load_secret(base):
+        """Legge un segreto da <BASE>_B64 (base64 in env) o da <BASE>_FILE (percorso di un file raw,
+        es. i "Secret Files" di Render — utile per valori oltre il limite degli argomenti/env)."""
+        path = os.environ.get(base + "_FILE", "").strip()
+        if path:
+            try:
+                with open(path, "rb") as f:
+                    return f.read()
+            except OSError as e:
+                raise SignError(500, f"{base}_FILE non leggibile: {e}")
+        v = os.environ.get(base + "_B64", "").strip()
         if not v:
             return None
         try:
             return base64.b64decode(re.sub(r"\s+", "", v), validate=True)
         except Exception:
-            raise SignError(500, f"{name} non è base64 valido")
+            raise SignError(500, f"{base}_B64 non è base64 valido")
 
     def _write(self, path, data):
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -113,25 +122,25 @@ class Identity:
             f.write(data)
 
     def _load(self):
-        key = self._b64("SIGNING_KEY_B64")
+        key = self._load_secret("SIGNING_KEY")
         if key is None:
-            raise SignError(503, "chiave di firma non configurata (SIGNING_KEY_B64)")
+            raise SignError(503, "chiave di firma non configurata (SIGNING_KEY_B64 o SIGNING_KEY_FILE)")
         if len(key) != 97 or key[0] != 0x04:
-            raise SignError(500, f"SIGNING_KEY_B64 deve essere una chiave raw X9.63 ECDSA-P256 di 97 byte (ricevuti {len(key)})")
+            raise SignError(500, f"la chiave deve essere raw X9.63 ECDSA-P256 di 97 byte (ricevuti {len(key)})")
         self._write(self.key_path, key)
 
-        auth = self._b64("SIGNING_AUTH_B64")
+        auth = self._load_secret("SIGNING_AUTH")
         if auth is None:
-            template = self._b64("SIGNING_TEMPLATE_B64")
+            template = self._load_secret("SIGNING_TEMPLATE")
             if template is None:
-                raise SignError(503, "auth data non configurati (SIGNING_AUTH_B64 o SIGNING_TEMPLATE_B64)")
+                raise SignError(503, "auth data non configurati (SIGNING_AUTH_B64/_FILE o SIGNING_TEMPLATE_B64/_FILE)")
             if not is_signed(template):
-                raise SignError(500, "SIGNING_TEMPLATE_B64 non è uno Shortcut firmato")
+                raise SignError(500, "lo Shortcut modello (SIGNING_TEMPLATE) non è firmato")
             tpl = os.path.join(self.dir, "template.shortcut")
             self._write(tpl, template)
             _, out = run_tool(["auth", "-i", tpl, "-o", self.auth_path], self.dir)
             if not os.path.exists(self.auth_path) or os.path.getsize(self.auth_path) == 0:
-                raise SignError(500, "impossibile estrarre gli auth data da SIGNING_TEMPLATE_B64", out)
+                raise SignError(500, "impossibile estrarre gli auth data dallo Shortcut modello", out)
             os.chmod(self.auth_path, 0o600)
         else:
             self._write(self.auth_path, auth)
