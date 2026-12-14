@@ -1,0 +1,61 @@
+# Generato da Shortcut Signer: firma i file in shortcuts/ con `shortcuts sign` su un Mac di GitHub.
+name: Firma Shortcut
+
+on:
+  push:
+    branches: ['claude/trusting-gates-vrsy50']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    name: Firma (shortcuts sign --mode anyone)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      SIGN_MODE: anyone
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Firma gli Shortcut
+        shell: bash
+        run: |
+          set -u
+          shopt -s nullglob
+          mkdir -p signed
+          files=(shortcuts/*.shortcut)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::notice::Nessun file .shortcut da firmare"
+            exit 0
+          fi
+          sw_vers
+          status=0
+          for f in "${files[@]}"; do
+            name="$(basename "$f" .shortcut)"
+            out="signed/${name}-firmato.shortcut"
+            echo "::group::Firma di $f"
+            if shortcuts sign --mode "$SIGN_MODE" --input "$f" --output "$out" && [ -s "$out" ]; then
+              magic="$(head -c 4 "$out")"
+              echo "Firmato: $out ($(stat -f%z "$out") byte, intestazione $magic)"
+              echo "- ✅ \`$name\` firmato ($SIGN_MODE)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error file=$f::shortcuts sign non è riuscito per $f"
+              echo "- ❌ \`$name\`: firma non riuscita" >> "$GITHUB_STEP_SUMMARY"
+              rm -f "$out"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Carica gli Shortcut firmati
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: shortcut-firmato
+          path: signed/*.shortcut
+          if-no-files-found: ignore
+          retention-days: 7
+
