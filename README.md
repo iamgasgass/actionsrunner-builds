@@ -47,8 +47,15 @@ Bundle ID: `com.iamgasgass.actionsrunner`.
 ## Shortcut Signer (seconda app)
 
 Stessa app di Actions Runner (stesso codice, target `ShortcutSigner`, bundle ID `com.iamgasgass.shortcutsigner`)
-con in più la scheda **Firma**: firma i file `.shortcut` senza un Mac, eseguendo
-`shortcuts sign` su un runner **macOS di GitHub**.
+con in più la scheda **Firma**: firma i file `.shortcut` dall'iPhone, eseguendo `shortcuts sign` su un
+**Mac-runner** (runner self-hosted del repository).
+
+> **Serve comunque un Mac con iCloud, configurato una volta.** `shortcuts sign` firma con l'account iCloud del
+> Mac; sui Mac ospitati da GitHub (`macos-latest`) fallisce con *"In order to do this, you must be signed into
+> iCloud"* in entrambe le modalità (verificato). Registra un Mac collegato a iCloud come runner self-hosted
+> (repository → Settings → Actions → Runners → New self-hosted runner → macOS, poi `./config.sh` e `./run.sh`
+> dalla sessione utente): da quel momento firmi dall'iPhone ogni volta che il Mac è acceso. L'app ha una guida
+> (Firma → Shortcut → *Come collegare il Mac come runner*).
 
 1. Apri un `.shortcut` non firmato da Mail, Messaggi, File… (**Apri in → Shortcut Signer**: l'app accetta
    gli Shortcut come allegato) oppure **Firma → +**. Va bene anche uno zip che contiene `.shortcut`.
@@ -56,7 +63,7 @@ con in più la scheda **Firma**: firma i file `.shortcut` senza un Mac, eseguend
    (predefinito `shortcut-signer`: il suo contenuto viene sostituito a ogni firma) e la modalità:
    *Chiunque* (`--mode anyone`) o *Solo i miei contatti* (`--mode people-who-know-me`).
 3. **Firma**: l'app carica lo Shortcut con il workflow `.github/workflows/sign-shortcut.yml`, il push avvia
-   la firma su `macos-latest`, poi scarica l'artifact `shortcut-firmato` ed estrae `<nome>-firmato.shortcut`.
+   la firma sul runner (etichette predefinite `self-hosted, macOS`, modificabili), poi scarica l'artifact `shortcut-firmato` ed estrae `<nome>-firmato.shortcut`.
 4. **Apri in Comandi / Condividi**: dal foglio di condivisione aggiungilo a Comandi, salvalo in File o
    invialo come allegato.
 

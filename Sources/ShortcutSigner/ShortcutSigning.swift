@@ -34,6 +34,8 @@ struct ShortcutSignJob: Codable, Identifiable, Hashable {
     var importedAt: Date
     var sizeBytes: Int64
     var mode: ShortcutSignMode = .anyone
+    /// Etichette di `runs-on` (es. "self-hosted, macOS").
+    var runnerLabels: String?
     var repo: String?
     var branch: String?
     var cloudRunId: UUID?       // CloudRunModel.id in RunCenter
@@ -58,6 +60,9 @@ final class ShortcutSignCenter {
     static let artifactName = "shortcut-firmato"
     static let defaultBranch = "shortcut-signer"
     static let defaultRepoName = "shortcut-signer"
+    /// `shortcuts sign` richiede un Mac con iCloud attivo: i Mac ospitati da GitHub non lo hanno
+    /// (errore "you must be signed into iCloud"), quindi serve un runner self-hosted.
+    static let defaultRunnerLabels = "self-hosted, macOS"
 
     static var root: URL { AppPaths.ensure(AppPaths.support.appendingPathComponent("Shortcuts", isDirectory: true)) }
     private static var indexURL: URL { AppPaths.support.appendingPathComponent("shortcut-jobs.json") }
@@ -73,6 +78,11 @@ final class ShortcutSignCenter {
     var defaultRepo: String {
         get { UserDefaults.standard.string(forKey: "signer.repo") ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: "signer.repo") }
+    }
+
+    var defaultRunner: String {
+        get { UserDefaults.standard.string(forKey: "signer.runner") ?? Self.defaultRunnerLabels }
+        set { UserDefaults.standard.set(newValue, forKey: "signer.runner") }
     }
 
     @ObservationIgnored private var watchers: [UUID: Task<Void, Never>] = [:]
@@ -188,10 +198,22 @@ final class ShortcutSignCenter {
 
     // MARK: Workflow
 
-    static func workflowYAML(branch: String, mode: ShortcutSignMode) -> String {
+    /// "self-hosted, macOS" -> ['self-hosted', 'macOS']
+    static func runsOn(_ labels: String) -> String {
+        var list = labels.split(whereSeparator: { $0 == "," || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if list.isEmpty { list = ["self-hosted", "macOS"] }
+        return "[" + list.map { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }.joined(separator: ", ") + "]"
+    }
+
+    static func usesHostedRunner(_ labels: String) -> Bool {
+        !labels.lowercased().contains("self-hosted")
+    }
+
+    static func workflowYAML(branch: String, mode: ShortcutSignMode, runner: String = defaultRunnerLabels) -> String {
         let b = branch.replacingOccurrences(of: "'", with: "''")
         return """
-        # Generato da Shortcut Signer: firma i file in shortcuts/ con `shortcuts sign` su un Mac di GitHub.
+        # Generato da Shortcut Signer: firma i file in shortcuts/ con `shortcuts sign` sul Mac-runner (self-hosted, con iCloud).
         name: Firma Shortcut
 
         on:
@@ -205,7 +227,7 @@ final class ShortcutSignCenter {
         jobs:
           sign:
             name: Firma (shortcuts sign --mode \(mode.rawValue))
-            runs-on: macos-latest
+            runs-on: \(runsOn(runner))
             timeout-minutes: 15
             env:
               SIGN_MODE: \(mode.rawValue)
@@ -224,6 +246,10 @@ final class ShortcutSignCenter {
                     exit 0
                   fi
                   sw_vers
+                  if ! command -v shortcuts >/dev/null; then
+                    echo "::error::Comando shortcuts non trovato: serve un Mac con macOS 12 o successivo"
+                    exit 1
+                  fi
                   status=0
                   for f in "${files[@]}"; do
                     name="$(basename "$f" .shortcut)"
@@ -261,15 +287,16 @@ final class ShortcutSignCenter {
         try? fm.removeItem(at: job.repoURL)
         let wf = job.repoURL.appendingPathComponent(workflowPath)
         try fm.createDirectory(at: wf.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try workflowYAML(branch: branch, mode: job.mode).write(to: wf, atomically: true, encoding: .utf8)
+        try workflowYAML(branch: branch, mode: job.mode, runner: job.runnerLabels ?? defaultRunnerLabels).write(to: wf, atomically: true, encoding: .utf8)
         let dir = job.repoURL.appendingPathComponent("shortcuts", isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try fm.copyItem(at: job.inputURL, to: dir.appendingPathComponent("\(job.name).shortcut"))
         let readme = """
         # Shortcut Signer
 
-        Branch gestito dall'app Shortcut Signer: a ogni push un Mac di GitHub firma i file in `shortcuts/`
-        con `shortcuts sign --mode \(job.mode.rawValue)` e li pubblica come artifact `\(artifactName)`.
+        Branch gestito dall'app Shortcut Signer: a ogni push il runner firma i file in `shortcuts/`
+        con `shortcuts sign --mode \(job.mode.rawValue)` (runner `\(job.runnerLabels ?? defaultRunnerLabels)`, un Mac
+        con iCloud attivo) e li pubblica come artifact `\(artifactName)`.
         Il contenuto del branch viene sostituito a ogni firma.
 
         """
@@ -279,16 +306,19 @@ final class ShortcutSignCenter {
     // MARK: Firma
 
     /// Carica lo Shortcut nel repository e avvia la firma su GitHub.
-    func sign(_ id: UUID, repo: String, branch: String, mode: ShortcutSignMode, runs: RunCenter, api: GitHubAPI) throws -> CloudRunModel {
+    func sign(_ id: UUID, repo: String, branch: String, mode: ShortcutSignMode, runner: String,
+              runs: RunCenter, api: GitHubAPI) throws -> CloudRunModel {
         guard var job = job(id) else { throw GitHubError(status: 0, message: "Shortcut non trovato") }
         job.repo = repo
         job.branch = branch
         job.mode = mode
+        job.runnerLabels = runner
         job.failure = nil
         job.signedAt = nil
         try? FileManager.default.removeItem(at: job.signedURL.deletingLastPathComponent())
         try Self.prepareRepository(for: job, branch: branch)
         defaultRepo = repo
+        defaultRunner = runner
 
         let req = CloudRunRequest(
             projectId: nil, projectURL: job.repoURL, repo: repo, branch: branch,
@@ -354,9 +384,14 @@ final class ShortcutSignCenter {
         guard let job = job(id) else { return }
         guard let artifact = model.artifacts.first(where: { $0.name == Self.artifactName && !$0.expired }) else {
             let c = model.conclusion
-            fail(id, c == .success
-                 ? "la run è terminata senza produrre lo Shortcut firmato"
-                 : "firma non riuscita su GitHub (\(c?.label ?? "run terminata")): apri la run per leggere il log")
+            let log = model.jobs.flatMap(\.fullLog).map(\.text)
+            if let line = log.first(where: { $0.contains("iCloud") }) {
+                fail(id, "il Mac del runner non ha iCloud attivo (\(line.trimmingCharacters(in: .whitespaces))). shortcuts sign funziona solo su un Mac collegato a iCloud: usa un runner self-hosted.")
+            } else {
+                fail(id, c == .success
+                     ? "la run è terminata senza produrre lo Shortcut firmato"
+                     : "firma non riuscita (\(c?.label ?? "run terminata")): apri la run per leggere il log")
+            }
             return
         }
         do {

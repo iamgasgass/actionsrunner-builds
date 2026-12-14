@@ -12,7 +12,7 @@ struct ShortcutsSignView: View {
         NavigationStack(path: $path) {
             GlassList {
                 GlassHeroCard(eyebrow: "SHORTCUT SIGNER", title: "Firma i tuoi\nShortcut.",
-                              subtitle: "shortcuts sign su un Mac di GitHub, dal tuo iPhone")
+                              subtitle: "shortcuts sign sul tuo Mac-runner, dal tuo iPhone")
                     .glassListRow()
 
                 if let e = signer.importError {
@@ -130,6 +130,7 @@ struct ShortcutJobView: View {
     @State private var repo = ""
     @State private var branch = ShortcutSignCenter.defaultBranch
     @State private var mode: ShortcutSignMode = .anyone
+    @State private var runner = ShortcutSignCenter.defaultRunnerLabels
     @State private var api = GitHubAPI.stored
     @State private var error: String?
     @State private var inputSigned = false
@@ -180,6 +181,7 @@ struct ShortcutJobView: View {
             repo = job.repo ?? signer.defaultRepo
             branch = job.branch ?? ShortcutSignCenter.defaultBranch
             mode = job.mode
+            runner = job.runnerLabels ?? signer.defaultRunner
             inputSigned = ShortcutSignCenter.looksSigned(job.inputURL)
             if job.cloudRunId != nil, !job.isSigned, job.failure == nil { signer.watch(jobId, runs: runs) }
         }
@@ -232,11 +234,18 @@ struct ShortcutJobView: View {
             if let t = model.transientError {
                 Text(t).font(.caption).foregroundStyle(.orange)
             }
+            if model.run?.status == "queued", let started = GHDate.parse(model.run?.createdAt),
+               Date().timeIntervalSince(started) > 60 {
+                Label("La run è in coda: nessun runner con le etichette \(job.runnerLabels ?? ShortcutSignCenter.defaultRunnerLabels) è online. Accendi il Mac-runner (./run.sh) o controlla le etichette.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             NavigationLink { CloudRunView(model: model) } label: {
                 Label("Segui la run su GitHub", systemImage: "play.circle")
             }
             .buttonStyle(LiquidGlassButtonStyle())
-            Text("Di solito serve 1–3 minuti (attesa di un Mac libero inclusa). Puoi chiudere questa schermata: la firma continua e lo Shortcut firmato compare qui.")
+            Text("Con il Mac-runner acceso serve meno di un minuto. Puoi chiudere questa schermata: la firma continua e lo Shortcut firmato compare qui.")
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -275,8 +284,8 @@ struct ShortcutJobView: View {
 
     private func configSection(_ job: ShortcutSignJob) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            GlassSectionHeading(title: job.isSigned ? "Firma di nuovo" : "Firma su GitHub",
-                                subtitle: "Un Mac di GitHub esegue shortcuts sign e restituisce il file firmato.",
+            GlassSectionHeading(title: job.isSigned ? "Firma di nuovo" : "Firma",
+                                subtitle: "Il tuo Mac-runner (con iCloud attivo) esegue shortcuts sign e restituisce il file firmato.",
                                 symbol: "signature")
             if let api {
                 GlassFieldLabel("Repository")
@@ -313,6 +322,24 @@ struct ShortcutJobView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                GlassFieldLabel("Runner (etichette runs-on)")
+                GlassTextFieldSurface {
+                    TextField(ShortcutSignCenter.defaultRunnerLabels, text: $runner)
+                        .font(.system(.subheadline, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                if ShortcutSignCenter.usesHostedRunner(runner) {
+                    Label("I Mac ospitati da GitHub non hanno iCloud: shortcuts sign lì fallisce sempre (\"you must be signed into iCloud\"). Usa un runner self-hosted.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                NavigationLink { RunnerSetupView(repo: repo) } label: {
+                    Label("Come collegare il Mac come runner", systemImage: "desktopcomputer")
+                }
+                .buttonStyle(LiquidGlassButtonStyle())
+
                 GlassFieldLabel("Chi può importarlo")
                 Picker("Modalità", selection: $mode) {
                     ForEach(ShortcutSignMode.allCases) { Text($0.label).tag($0) }
@@ -330,7 +357,7 @@ struct ShortcutJobView: View {
                 .buttonStyle(LiquidGlassButtonStyle(prominent: true))
                 .disabled(repo.isEmpty || branch.trimmingCharacters(in: .whitespaces).isEmpty)
             } else {
-                Text("Serve un token GitHub (scope repo e workflow) per usare i Mac di GitHub.")
+                Text("Serve un token GitHub (scope repo e workflow) per caricare lo Shortcut e avviare la firma.")
                     .font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 NavigationLink { GitHubAccountView() } label: {
@@ -347,9 +374,73 @@ struct ShortcutJobView: View {
         error = nil
         do {
             _ = try signer.sign(jobId, repo: repo, branch: branch.trimmingCharacters(in: .whitespaces),
-                                mode: mode, runs: runs, api: api)
+                                mode: mode, runner: runner.trimmingCharacters(in: .whitespaces), runs: runs, api: api)
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Guida al runner
+
+/// `shortcuts sign` richiede iCloud: la firma gira su un Mac (tuo o di un amico, anche un Mac in cloud)
+/// collegato a iCloud e registrato come runner self-hosted del repository.
+struct RunnerSetupView: View {
+    let repo: String
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        GlassScreen(spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                GlassSectionHeading(title: "Perché serve un Mac-runner",
+                                    subtitle: "shortcuts sign firma con l'identità iCloud del Mac.",
+                                    symbol: "icloud.fill")
+                Text("Apple firma gli Shortcut solo da un Mac collegato a iCloud. I Mac ospitati da GitHub non hanno un account iCloud, quindi lì la firma fallisce. Basta registrare una volta un Mac con iCloud come runner self-hosted: poi firmi dall'iPhone ogni volta che quel Mac è acceso.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .glassSection()
+
+            VStack(alignment: .leading, spacing: 12) {
+                GlassSectionHeading(title: "Configurazione (una volta)", subtitle: "Sul Mac, dal Terminale.", symbol: "list.number")
+                step(1, "Sul Mac: Impostazioni di Sistema → accedi con l'Apple ID (iCloud attivo) e apri una volta l'app Comandi.")
+                step(2, "Apri la pagina dei runner del repository (pulsante qui sotto) → New self-hosted runner → macOS.")
+                step(3, "Esegui nel Terminale i comandi di download e ./config.sh mostrati da GitHub, lasciando le etichette predefinite (self-hosted, macOS).")
+                step(4, "Avvia ./run.sh dalla sessione utente del Mac (non come servizio di sistema: serve l'utente collegato a iCloud). Il runner deve risultare «Idle».")
+                step(5, "Nell'app lascia le etichette «self-hosted, macOS» e tocca Firma.")
+                if !repo.isEmpty, let url = URL(string: "https://github.com/\(repo)/settings/actions/runners/new") {
+                    Button { openURL(url) } label: {
+                        Label("Apri la pagina dei runner di \(repo)", systemImage: "safari")
+                    }
+                    .buttonStyle(LiquidGlassButtonStyle(prominent: true))
+                } else {
+                    Text("Scegli prima il repository per aprire direttamente la sua pagina dei runner.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .glassSection()
+
+            VStack(alignment: .leading, spacing: 10) {
+                GlassSectionHeading(title: "Sicurezza", subtitle: nil, symbol: "lock.shield")
+                Text("Usa un repository privato: un runner self-hosted esegue il codice dei workflow del repository. Il workflow generato dall'app esegue solo shortcuts sign sui file in shortcuts/.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .glassSection()
+        }
+        .navigationTitle("Mac-runner")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(n)")
+                .font(.system(.caption, design: .rounded, weight: .bold))
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Color.glassLine.opacity(0.10)))
+            Text(text).font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
     }
 }
