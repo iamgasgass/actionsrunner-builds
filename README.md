@@ -79,7 +79,7 @@ compilazione `SHORTCUT_SIGNER`; la CI costruisce entrambe le app (`ShortcutSigne
 ## Costruire l'app (GitHub Actions)
 
 1. Carica questa cartella in un repository GitHub (con `project.yml` e `.github/`).
-2. Il workflow `.github/workflows/build.yml` (macOS 26) genera il progetto con XcodeGen, archivia l'app
+2. Il workflow `.github/workflows/build.yml` (immagine `xcode-27`, l'Xcode stabile più recente installato, oggi 27.2) genera il progetto con XcodeGen, archivia l'app
    e produce l'**IPA non firmato** (artifact `ActionsRunner-unsigned-ipa`).
 3. Installa l'IPA con AltStore, SideStore, Sideloadly o TrollStore.
 4. Opzionale: IPA firmato con i secrets `BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD`,

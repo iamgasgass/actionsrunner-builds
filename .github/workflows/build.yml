@@ -26,7 +26,8 @@ env:
 jobs:
   build:
     name: Build IPA (${{ matrix.app }})
-    runs-on: macos-26
+    # immagine con l'Xcode più recente di GitHub (Xcode 27.x)
+    runs-on: xcode-27
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -45,8 +46,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Versione Xcode
-        run: xcodebuild -version
+      - name: Seleziona l'Xcode più recente
+        run: |
+          # la versione stabile più alta installata (le beta/RC sono escluse)
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|rc' | sort -V | tail -1)
+          test -n "$XCODE" || { echo "::error::Nessun Xcode trovato"; exit 1; }
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+          echo "### $(xcodebuild -version | head -1) ($(basename "$XCODE"))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Installa XcodeGen
         run: brew install xcodegen
