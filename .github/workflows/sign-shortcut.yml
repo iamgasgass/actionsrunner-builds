@@ -15,7 +15,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 15
     env:
-      SIGN_MODE: anyone
+      SIGN_MODE: people-who-know-me
     steps:
       - uses: actions/checkout@v6
 
